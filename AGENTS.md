@@ -36,3 +36,8 @@
 - 不提交 `.env` 或任何密钥、token。
 - 不顺手修改与当前 issue 无关的代码。
 - 不猜需求；有歧义先问。
+
+## 分支保护与合并队列
+- `main` 由 ruleset `protect-main` 保护：只能通过 PR 合入，禁止直接 push、强推与删除。
+- 必需检查：CI 的 `build`（`.github/workflows/ci.yml`，含 `pull_request` 与 `merge_group` 触发）。
+- 合并方式：Merge queue（squash）；PR 通过必需检查后加入队列，由队列校验临时合并组后合入。
