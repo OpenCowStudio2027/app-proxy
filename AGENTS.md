@@ -1,7 +1,7 @@
 # app-proxy 开发约定
 
 ## 项目基线
-- Nuxt 4（`app/` 目录），包管理器 pnpm，GitHub 仓库 `opencowstudio/app-proxy`。
+- Nuxt 4（`app/` 目录），包管理器 pnpm，GitHub 仓库 `OpenCowStudio2027/app-proxy`。
 - 在本机若 `pnpm` 不可用，先执行 `corepack enable`；pnpm 12 若提示构建脚本被拦截，执行 `pnpm approve-builds esbuild`。
 
 ## 需求来源与选单
