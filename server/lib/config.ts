@@ -1,0 +1,190 @@
+/**
+ * 服务端配置读取与校验（issue #6 / P1-04）。
+ *
+ * 配置值来自 Nuxt runtimeConfig（仅服务端，不放进 public），
+ * 可通过 NUXT_* 环境变量覆盖（见 .env.example 与 README「环境变量」）。
+ * 本模块负责把原始值转换为正确类型（URL、数值、正则数组），
+ * 并在缺失必填项或值非法时抛出带环境变量名的中文错误。
+ */
+
+export const CONFIG_ENV_NAMES = {
+  authBaseUrl: 'NUXT_AUTH_BASE_URL',
+  toolGatewayBaseUrl: 'NUXT_TOOL_GATEWAY_BASE_URL',
+  mcpGatewayBaseUrl: 'NUXT_MCP_GATEWAY_BASE_URL',
+  upstreamTimeoutMs: 'NUXT_UPSTREAM_TIMEOUT_MS',
+  apiKeyCacheTtlMs: 'NUXT_API_KEY_CACHE_TTL_MS',
+  apiKeyCacheMaxEntries: 'NUXT_API_KEY_CACHE_MAX_ENTRIES',
+  allowedHostPatterns: 'NUXT_ALLOWED_HOST_PATTERNS',
+} as const
+
+export type ConfigKey = keyof typeof CONFIG_ENV_NAMES
+
+export const DEFAULT_UPSTREAM_TIMEOUT_MS = 30000
+export const DEFAULT_API_KEY_CACHE_TTL_MS = 60000
+export const DEFAULT_API_KEY_CACHE_MAX_ENTRIES = 1000
+
+/**
+ * 应用 API 的 Host 模式默认值：
+ * 生产 `{slug}-api.app.linkfox.com`、预览 `{slug}-dev-api.app.linkfox.com`。
+ */
+export const DEFAULT_ALLOWED_HOST_PATTERNS: readonly string[] = [
+  String.raw`^[a-z0-9-]+-api\.app\.linkfox\.com$`,
+  String.raw`^[a-z0-9-]+-dev-api\.app\.linkfox\.com$`,
+]
+
+export class ConfigValidationError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ConfigValidationError'
+  }
+}
+
+export interface ServerConfig {
+  authBaseUrl: URL
+  toolGatewayBaseUrl: URL
+  mcpGatewayBaseUrl: URL | null
+  upstreamTimeoutMs: number
+  apiKeyCacheTtlMs: number
+  apiKeyCacheMaxEntries: number
+  allowedHostPatterns: RegExp[]
+}
+
+export type ServerConfigInput = Record<string, unknown>
+
+function ref(key: ConfigKey): string {
+  return `环境变量 ${CONFIG_ENV_NAMES[key]}（${key}）`
+}
+
+function fail(message: string): never {
+  throw new ConfigValidationError(message)
+}
+
+function isBlank(value: unknown): boolean {
+  return value === undefined || value === null || (typeof value === 'string' && value.trim() === '')
+}
+
+/** 解析 http/https URL；必填项为空视为缺失，可选项为空返回 null。 */
+export function parseHttpUrl(key: ConfigKey, raw: unknown, options: { required: boolean }): URL | null {
+  if (isBlank(raw)) {
+    if (options.required) {
+      fail(`缺少必填配置：请通过${ref(key)} 提供 http/https 的 URL`)
+    }
+    return null
+  }
+  if (typeof raw !== 'string') {
+    fail(`${ref(key)} 必须是 http/https 的 URL 字符串，当前值类型为 ${typeof raw}`)
+  }
+  const trimmed = raw.trim()
+  let url: URL
+  try {
+    url = new URL(trimmed)
+  } catch {
+    fail(`${ref(key)} 不是合法的 URL：${trimmed}`)
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    fail(`${ref(key)} 只支持 http/https 协议，当前为 ${url.protocol}`)
+  }
+  return url
+}
+
+/** 解析正数（或正整数）配置；空值返回默认值。 */
+export function parsePositiveNumber(
+  key: ConfigKey,
+  raw: unknown,
+  defaultValue: number,
+  options: { integer?: boolean } = {},
+): number {
+  if (isBlank(raw)) return defaultValue
+  let value: number
+  if (typeof raw === 'number') {
+    value = raw
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    if (!/^(?:\d+\.?\d*|\.\d+)$/.test(trimmed)) {
+      fail(`${ref(key)} 必须为正数${options.integer ? '整数' : ''}，当前值：${trimmed}`)
+    }
+    value = Number(trimmed)
+  } else {
+    fail(`${ref(key)} 必须为正数${options.integer ? '整数' : ''}，当前值类型为 ${typeof raw}`)
+  }
+  if (!Number.isFinite(value) || value <= 0) {
+    fail(`${ref(key)} 必须为正数${options.integer ? '整数' : ''}，当前值：${String(raw)}`)
+  }
+  if (options.integer && !Number.isInteger(value)) {
+    fail(`${ref(key)} 必须为正整数，当前值：${String(raw)}`)
+  }
+  return value
+}
+
+/**
+ * 解析 allowedHostPatterns：支持字符串数组、逗号分隔字符串或 JSON 数组字符串；
+ * 空值使用默认两条模式；每条编译为大小写不敏感（i）的 RegExp。
+ */
+export function parseAllowedHostPatterns(raw: unknown): RegExp[] {
+  let entries: unknown[]
+  if (isBlank(raw)) {
+    entries = [...DEFAULT_ALLOWED_HOST_PATTERNS]
+  } else if (Array.isArray(raw)) {
+    entries = raw
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    if (trimmed.startsWith('[')) {
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(trimmed)
+      } catch {
+        fail(`${ref('allowedHostPatterns')} 不是合法的 JSON 数组：${trimmed}`)
+      }
+      if (!Array.isArray(parsed)) {
+        fail(`${ref('allowedHostPatterns')} 必须是字符串数组或逗号分隔字符串`)
+      }
+      entries = parsed
+    } else {
+      entries = trimmed.split(',').map((item) => item.trim()).filter((item) => item !== '')
+    }
+  } else {
+    fail(`${ref('allowedHostPatterns')} 必须是字符串数组或逗号分隔字符串，当前值类型为 ${typeof raw}`)
+  }
+
+  if (entries.length === 0) {
+    fail(`${ref('allowedHostPatterns')} 不能为空`)
+  }
+
+  return entries.map((entry) => {
+    if (typeof entry !== 'string' || entry.trim() === '') {
+      fail(`${ref('allowedHostPatterns')} 的每一项都必须是非空字符串`)
+    }
+    const source = entry.trim()
+    try {
+      return new RegExp(source, 'i')
+    } catch (error) {
+      fail(`${ref('allowedHostPatterns')} 包含非法正则 ${source}：${(error as Error).message}`)
+    }
+  })
+}
+
+/** 读取 runtimeConfig 原始值并完成类型转换与校验，得到完整服务端配置。 */
+export function loadServerConfig(input: ServerConfigInput): ServerConfig {
+  return {
+    authBaseUrl: parseHttpUrl('authBaseUrl', input.authBaseUrl, { required: true })!,
+    toolGatewayBaseUrl: parseHttpUrl('toolGatewayBaseUrl', input.toolGatewayBaseUrl, { required: true })!,
+    mcpGatewayBaseUrl: parseHttpUrl('mcpGatewayBaseUrl', input.mcpGatewayBaseUrl, { required: false }),
+    upstreamTimeoutMs: parsePositiveNumber('upstreamTimeoutMs', input.upstreamTimeoutMs, DEFAULT_UPSTREAM_TIMEOUT_MS),
+    apiKeyCacheTtlMs: parsePositiveNumber('apiKeyCacheTtlMs', input.apiKeyCacheTtlMs, DEFAULT_API_KEY_CACHE_TTL_MS),
+    apiKeyCacheMaxEntries: parsePositiveNumber(
+      'apiKeyCacheMaxEntries',
+      input.apiKeyCacheMaxEntries,
+      DEFAULT_API_KEY_CACHE_MAX_ENTRIES,
+      { integer: true },
+    ),
+    allowedHostPatterns: parseAllowedHostPatterns(input.allowedHostPatterns),
+  }
+}
+
+/** 判断 Host 是否命中允许模式（大小写不敏感）。 */
+export function isAllowedHost(patterns: readonly RegExp[], host: string | null | undefined): boolean {
+  if (typeof host !== 'string') return false
+  const normalized = host.trim().toLowerCase()
+  if (normalized === '') return false
+  return patterns.some((pattern) => pattern.test(normalized))
+}
