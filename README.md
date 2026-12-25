@@ -14,7 +14,7 @@
 ```
 app/                  Nuxt 4 应用源码（app/app.vue 等）
 server/               Nitro 服务端代码目录（API 路由、代理转发逻辑，随功能迭代补充）
-tests/                自动化测试（当前使用 Node 内置测试运行器，无需额外依赖）
+tests/                自动化测试（Vitest + @nuxt/test-utils；unit/ 单元测试，e2e/ Nuxt 运行时测试）
 public/               静态资源（favicon、robots.txt 等）
 .github/workflows/    CI 配置（ci.yml，Node 24 + pnpm 12，job 名 `build`）
 nuxt.config.ts        Nuxt 配置
@@ -34,7 +34,7 @@ AGENTS.md             开发约定（选单规则、分支/PR 规范、测试与
 | `pnpm dev` | 启动开发服务器，默认 `http://localhost:3000` |
 | `pnpm build` | 构建生产产物到 `.output/` |
 | `pnpm start` | 以生产模式启动构建产物（`node .output/server/index.mjs`） |
-| `pnpm test` | 运行 `tests/` 下的自动化测试 |
+| `pnpm test` | 运行 `tests/` 下的 Vitest 测试（见「测试」小节） |
 | `pnpm preview` | 本地预览生产构建 |
 
 生产模式启动示例：
@@ -44,6 +44,45 @@ pnpm install
 pnpm build
 PORT=3000 pnpm start
 ```
+
+## 测试
+
+测试使用 **Vitest**，Nuxt 运行时测试配合 **@nuxt/test-utils**。测试文件统一命名为 `*.test.ts`，放在 `tests/` 下：
+
+```
+tests/
+  unit/    纯函数 / 配置 / 工具类单元测试（node 环境，不启动 Nuxt）
+  e2e/     Nuxt 运行时测试：通过 @nuxt/test-utils 的 setup({ server: true }) 启动 Nuxt 并请求应用
+```
+
+运行方式：
+
+```bash
+pnpm test        # 一次性跑完全部测试（vitest run），退出码反映结果
+pnpm test:watch  # 本地开发时监听模式
+```
+
+新增测试的基本写法：
+
+- 单元测试：在 `tests/unit/` 下新建 `xxx.test.ts`，用 `describe` / `it` / `expect`（从 `vitest` 导入），保持纯函数、不访问外网。
+- Nuxt 运行时测试：在 `tests/e2e/` 下新建 `xxx.test.ts`，使用 `@nuxt/test-utils/e2e` 启动应用并请求，例如：
+
+```ts
+import { describe, it, expect } from 'vitest'
+import { setup, url } from '@nuxt/test-utils/e2e'
+
+await setup({ server: true })
+
+describe('Nuxt 运行时', () => {
+  it('GET / 返回 200', async () => {
+    const res = await fetch(url('/'), { method: 'GET' })
+    expect(res.status).toBe(200)
+  })
+})
+```
+
+- 测试不访问外网：示例测试不得请求真实上游服务；需要上游的测试用本地 stub。
+- 测试配置在 `vitest.config.ts`（`vitest/config` 的 `defineConfig`，默认 `node` 环境）。
 
 ## 开发约定
 
