@@ -17,6 +17,7 @@ server/               Nitro 服务端代码目录（API 路由、代理转发逻
 tests/                自动化测试（Vitest + @nuxt/test-utils；unit/ 单元测试，e2e/ Nuxt 运行时测试）
 public/               静态资源（favicon、robots.txt 等）
 .github/workflows/    CI 配置（ci.yml，Node 24 + pnpm 12，job 名 `build`）
+docs/adr/           架构决策记录（ADR-0001 等）
 nuxt.config.ts        Nuxt 配置
 tsconfig.json         TypeScript 配置
 package.json          脚本、依赖与 Node 版本声明
@@ -83,6 +84,10 @@ describe('Nuxt 运行时', () => {
 
 - 测试不访问外网：示例测试不得请求真实上游服务；需要上游的测试用本地 stub。
 - 测试配置在 `vitest.config.ts`（`vitest/config` 的 `defineConfig`，默认 `node` 环境）。
+
+## 文档
+
+- [ADR-0001：Nuxt 4 + Nitro 反向代理的选型与约束](./docs/adr/0001-nuxt-nitro-proxy.md)
 
 ## 开发约定
 
