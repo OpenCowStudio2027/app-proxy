@@ -14,11 +14,14 @@
 ```
 app/                  Nuxt 4 应用源码（app/app.vue 等）
 server/               Nitro 服务端代码目录（API 路由、代理转发逻辑，随功能迭代补充）
+server/lib/config.ts  服务端配置读取与校验模块（runtimeConfig → 类型转换 + 校验）
+server/plugins/config.ts  服务启动时校验服务端配置的 Nitro 插件（失败则启动失败）
 tests/                自动化测试（Vitest + @nuxt/test-utils；unit/ 单元测试，e2e/ Nuxt 运行时测试）
 public/               静态资源（favicon、robots.txt 等）
 .github/workflows/    CI 配置（ci.yml，Node 24 + pnpm 12，job 名 `build`）
 docs/adr/           架构决策记录（ADR-0001 等）
-nuxt.config.ts        Nuxt 配置
+nuxt.config.ts        Nuxt 配置（runtimeConfig 仅服务端配置项，可用 NUXT_* 环境变量覆盖）
+.env.example          环境变量示例（含含义与示例值，不含真实密钥）
 tsconfig.json         TypeScript 配置
 package.json          脚本、依赖与 Node 版本声明
 pnpm-lock.yaml        依赖锁文件
@@ -45,6 +48,26 @@ pnpm install
 pnpm build
 PORT=3000 pnpm start
 ```
+
+## 环境变量
+
+服务端配置集中在 `nuxt.config.ts` 的 `runtimeConfig`（仅服务端，不放进 `public`），全部可通过 `NUXT_*` 环境变量覆盖。读取与校验封装在 `server/lib/config.ts`；`server/plugins/config.ts` 在服务启动时校验一次，必填项缺失或值非法时服务启动失败，并输出包含环境变量名的中文错误。示例见 [.env.example](./.env.example)（不含真实密钥；`.env` 已被忽略，请勿提交）。
+
+| 变量名 | 含义 | 默认值 | 是否必填 |
+| --- | --- | --- | --- |
+| `NUXT_AUTH_BASE_URL` | 鉴权服务上游地址（http/https），对应 `runtimeConfig.authBaseUrl` | 无 | 必填 |
+| `NUXT_TOOL_GATEWAY_BASE_URL` | Tool Gateway 上游地址（http/https），对应 `runtimeConfig.toolGatewayBaseUrl` | 无 | 必填 |
+| `NUXT_MCP_GATEWAY_BASE_URL` | MCP Gateway 上游地址（http/https），P1 阶段可留空，MCP 阶段使用 | 空 | 可选 |
+| `NUXT_UPSTREAM_TIMEOUT_MS` | 上游转发超时时间（毫秒，正数） | `30000` | 可选 |
+| `NUXT_API_KEY_CACHE_TTL_MS` | apiKey 内存缓存 TTL（毫秒，正数，占位值后续可调） | `60000` | 可选 |
+| `NUXT_API_KEY_CACHE_MAX_ENTRIES` | apiKey 内存缓存最大条目数（正整数） | `1000` | 可选 |
+| `NUXT_ALLOWED_HOST_PATTERNS` | 允许的应用 API Host 正则模式：逗号分隔或 JSON 数组，大小写不敏感 | 两条默认模式（见 .env.example） | 可选 |
+
+说明：
+
+- 变量命名遵循 Nuxt runtimeConfig 覆盖规则：`NUXT_` + 键名的 UPPER_SNAKE_CASE。
+- `NUXT_ALLOWED_HOST_PATTERNS` 留空时使用默认两条模式：`^[a-z0-9-]+-api\.app\.linkfox\.com$` 与 `^[a-z0-9-]+-dev-api\.app\.linkfox\.com$`。
+- 本地开发可把 `.env.example` 复制为 `.env`，填入 `NUXT_AUTH_BASE_URL`、`NUXT_TOOL_GATEWAY_BASE_URL` 后启动。
 
 ## 测试
 
