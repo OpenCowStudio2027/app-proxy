@@ -84,6 +84,12 @@ describe('Nuxt 运行时', () => {
 - 测试不访问外网：示例测试不得请求真实上游服务；需要上游的测试用本地 stub。
 - 测试配置在 `vitest.config.ts`（`vitest/config` 的 `defineConfig`，默认 `node` 环境）。
 
+## 文档
+
+- 选单规则、分支 / PR 规范、测试与完成前检查：[AGENTS.md](./AGENTS.md)
+- 架构决策记录（ADR）：
+  - [ADR-0001：Nuxt 4 + Nitro 作为应用代理运行时（流式转发探针结论）](./docs/adr/0001-nuxt-nitro-proxy.md)
+
 ## 开发约定
 
 选单规则、分支命名、提交信息（Conventional Commits）、PR 描述要求（含「测试信息」章节）、分支保护与合并队列等约定，见 [AGENTS.md](./AGENTS.md)。
