@@ -20,6 +20,7 @@ public/               静态资源（favicon、robots.txt 等）
 nuxt.config.ts        Nuxt 配置
 tsconfig.json         TypeScript 配置
 package.json          脚本、依赖与 Node 版本声明
+.env.example          服务端环境变量示例（复制为 .env 后按环境填写，.env 不提交）
 pnpm-lock.yaml        依赖锁文件
 AGENTS.md             开发约定（选单规则、分支/PR 规范、测试与完成前检查）
 ```
@@ -83,6 +84,23 @@ describe('Nuxt 运行时', () => {
 
 - 测试不访问外网：示例测试不得请求真实上游服务；需要上游的测试用本地 stub。
 - 测试配置在 `vitest.config.ts`（`vitest/config` 的 `defineConfig`，默认 `node` 环境）。
+
+## 环境变量
+
+服务端配置集中在 `nuxt.config.ts` 的 `runtimeConfig`（**仅服务端可见**，不放进 `runtimeConfig.public`），
+由 `server/utils/config.ts` 统一读取、类型转换和校验，`server/plugins/config.ts` 在服务启动时校验一次：
+必填项缺失或值非法时服务启动失败并输出中文错误信息（含对应环境变量名）。
+示例见 [.env.example](./.env.example)，复制为 `.env` 后按环境填写（`.env` 已被 `.gitignore` 忽略，不要提交）。
+
+| 变量名 | 含义 | 默认值 | 是否必填 |
+| --- | --- | --- | --- |
+| `NUXT_AUTH_BASE_URL` | 认证服务上游地址（http/https，如 `https://agent.linkfox.vip`） | 无 | 是 |
+| `NUXT_TOOL_GATEWAY_BASE_URL` | Tool Gateway 上游地址（http/https，如 `https://tool-gateway.linkfox.com`） | 无 | 是 |
+| `NUXT_MCP_GATEWAY_BASE_URL` | MCP Gateway 上游地址（P1 阶段留空，MCP 阶段使用） | 空 | 否 |
+| `NUXT_UPSTREAM_TIMEOUT_MS` | 上游请求超时（毫秒，正数） | `30000` | 否 |
+| `NUXT_API_KEY_CACHE_TTL_MS` | apiKey 缓存 TTL（毫秒，正数；占位值后续可调） | `60000` | 否 |
+| `NUXT_API_KEY_CACHE_MAX_ENTRIES` | apiKey 缓存最大条目数（正整数） | `1000` | 否 |
+| `NUXT_ALLOWED_HOST_PATTERNS` | 允许的应用 API Host 正则，逗号分隔或 JSON 数组，大小写不敏感 | `^[a-z0-9-]+-api\.app\.linkfox\.com$` 与 `^[a-z0-9-]+-dev-api\.app\.linkfox\.com$` | 否 |
 
 ## 开发约定
 
