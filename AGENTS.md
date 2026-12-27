@@ -41,3 +41,11 @@
 - `main` 由 ruleset `protect-main` 保护：只能通过 PR 合入，禁止直接 push、强推与删除。
 - 必需检查：CI 的 `build`（`.github/workflows/ci.yml`，含 `pull_request` 与 `merge_group` 触发）。
 - 合并方式：Merge queue（squash）；PR 通过必需检查后加入队列，由队列校验临时合并组后合入。
+
+## 返工（needs-rework）
+- **触发与标记**：由维护者/产品经理修订验收标准并在 PR 留返工说明后，给 issue 加 `needs-rework` label。issue 保持 open，不改优先级 label；带 `needs-rework` 的 issue 不按 `needs-info` 处理。
+- **选单优先**：每轮选单先检查带 `needs-rework` 的 open issue（不受已处理清单限制），优先于 P 级常规选单；多个时取创建时间最早的一个；本轮仍只处理 1 个 issue。常规选单排除带 `needs-rework` 的 issue。
+- **返工方式**：不新建 issue、不改 issue 编号。找到引用该 issue 编号的未关闭 PR（多个取最新），checkout 其分支（`git fetch origin <分支> && git checkout <分支> && git reset --hard origin/<分支>`），按修订后的验收标准与 PR 最新评论返工；仍须更新测试并跑 `pnpm test` 与 `pnpm build`；push 更新同一个 PR（如遇 HTTP2 framing 可用 `git -c http.version=HTTP/1.1 push origin <分支>`）；在 PR 下评论返工完成说明与测试信息。
+- **完成后**：执行 `gh issue edit <编号> --remove-label needs-rework`，并更新已记录的信息（如有 PR 链接变更）。
+- **整体推翻**：若返工说明要求关闭 PR 重做（或方案方向性错误），先 `gh pr close <PR号> --comment "..."` 说明原因，再从最新 `origin/main` 新建分支 `issue-<编号>-<短名>` 重做并开新 PR，同样移除 `needs-rework`。
+- **已合入 PR 返工**：不适用本节，新建 issue（type Bug/Task，注明「返工自 PR #x」）。
