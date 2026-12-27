@@ -15,6 +15,8 @@
 app/                  Nuxt 4 应用源码（app/app.vue 等）
 server/               Nitro 服务端代码目录（API 路由、代理转发逻辑，随功能迭代补充）
 server/lib/config.ts  服务端配置读取与校验模块（runtimeConfig → 类型转换 + 校验）
+server/lib/forward.ts 反向代理转发核心（流式转发、hop-by-hop 剥离、502/504，供各转发路由复用）
+server/routes/thirdPartyApplication/  `/thirdPartyApplication/**` → `NUXT_AUTH_BASE_URL` 转发路由
 server/plugins/config.ts  服务启动时校验服务端配置的 Nitro 插件（失败则启动失败）
 tests/                自动化测试（Vitest + @nuxt/test-utils；unit/ 单元测试，e2e/ Nuxt 运行时测试）
 public/               静态资源（favicon、robots.txt 等）
@@ -68,6 +70,22 @@ PORT=3000 pnpm start
 - 变量命名遵循 Nuxt runtimeConfig 覆盖规则：`NUXT_` + 键名的 UPPER_SNAKE_CASE。
 - `NUXT_ALLOWED_HOST_PATTERNS` 留空时使用默认两条模式：`^[a-z0-9-]+-api\.app\.linkfox\.com$` 与 `^[a-z0-9-]+-dev-api\.app\.linkfox\.com$`。
 - 本地开发可把 `.env.example` 复制为 `.env`，填入 `NUXT_AUTH_BASE_URL`、`NUXT_TOOL_GATEWAY_BASE_URL` 后启动。
+
+## 路由
+
+| 路径 | 上游 | 说明 |
+| --- | --- | --- |
+| `/thirdPartyApplication/**`（含 `/thirdPartyApplication`，全部 HTTP 方法） | `NUXT_AUTH_BASE_URL`（`runtimeConfig.authBaseUrl`） | 原路径前缀与 query 透传（不剥前缀、不改写）；例：`POST /thirdPartyApplication/get?x=1` → `{NUXT_AUTH_BASE_URL}/thirdPartyApplication/get?x=1` |
+
+转发约束见 [ADR-0001](./docs/adr/0001-nuxt-nitro-proxy.md)，实现在 `server/lib/forward.ts`：
+
+- 请求体流式转发（不整块读取），响应流式回传（不压缩、不缓冲，SSE 逐事件到达）；
+- 请求与响应两个方向都剥离 hop-by-hop 头；请求方向重设 `Host` 为上游 host，`authorization` / `cookie` / `content-type` / `accept` 等端到端头原样透传；
+- 上游状态码、响应头（含多值 `set-cookie`）与响应体原样回传（包括 4xx/5xx）；
+- 上游连接失败返回 `502`（`UPSTREAM_UNAVAILABLE`），等待上游响应头超过 `NUXT_UPSTREAM_TIMEOUT_MS` 返回 `504`（`UPSTREAM_TIMEOUT`）；错误体为统一 JSON `{ "error": { "code", "message" } }`，不包含上游地址；超时只约束等待响应头的阶段，不会切断长 SSE 响应；
+- 客户端断开时中止上游请求。
+
+本条不做可信上下文校验（Host / `allowedHostPatterns` / Kong 注入头），属于后续 issue；`/data/**`、`/mcp` 等路由也由后续 issue 添加。
 
 ## 测试
 
