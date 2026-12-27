@@ -89,32 +89,37 @@ PORT=3000 pnpm start
 
 ## 日志
 
-所有日志单行输出、以 `[app-proxy]` 开头，便于日志采集；不输出请求头、cookie、authorization、请求体或 `.env` 内容。
+所有服务端日志通过统一 logger 输出：`server/lib/logger.ts` 导出 `appLogger = consola.withTag('app-proxy')`，使用的是 Nuxt/Nitro 内置的 **consola**（不新增第三方依赖）。
 
-### 启动路由日志（stdout）
+- 日志为单行、带 `[app-proxy]` 前缀（由 consola 的 tag 输出），字段以 `key=value` 形式给出，便于按行采集；
+- `server/` 下的业务代码不直接调用 `console.*` / `process.stdout.write`，一律经过 `appLogger`（`info` / `error`）；
+- consola 按级别输出徽标：`info` 为 `ℹ`，`error` 为 `ERROR`；日志级别遵循 consola 默认规则（`NODE_ENV=test` 时只输出 `error` 及以上）；
+- 不输出请求头、cookie、authorization、请求体或 `.env` 内容。
 
-服务启动且配置校验通过后，输出一次当前代理路由表（`server/plugins/config.ts` → `logProxyRoutes`），每个路由一行，路由表集中维护在 `server/lib/proxy-routes.ts`，路由 handler 从同一张表读取上游配置项：
+### 启动路由日志（info，stdout）
 
-```
-[app-proxy] route /thirdPartyApplication -> NUXT_AUTH_BASE_URL (https://agent-studio-api.linkfox.vip)
-[app-proxy] route /thirdPartyApplication/** -> NUXT_AUTH_BASE_URL (https://agent-studio-api.linkfox.vip)
-```
-
-- 每行包含：路由路径模式、上游配置项对应的环境变量名、上游 origin（不含路径与 query）。
-- 不列出 `/__probe/**` 临时探针路由。
-- 每次启动只输出一次；配置校验失败时按原行为启动失败，不输出路由表。
-
-### 上游失败 error 日志（stderr）
-
-代理请求因上游连接失败返回 502 `UPSTREAM_UNAVAILABLE`，或等待上游响应头超时返回 504 `UPSTREAM_TIMEOUT` 时，向 stderr 输出一条 error 日志（每次失败只输出一条）：
+服务启动且配置校验通过后，以 `info` 级别输出一次当前代理路由表（`server/plugins/config.ts` → `logProxyRoutes`），每个路由一条，路由表集中维护在 `server/lib/proxy-routes.ts`，路由 handler 从同一张表读取上游配置项：
 
 ```
-[app-proxy] upstream error: method=GET url=/thirdPartyApplication/get?x=1&clientId=lf_test code=UPSTREAM_UNAVAILABLE upstream=https://agent-studio-api.linkfox.vip/thirdPartyApplication/get?x=1&clientId=lf_test
+[app-proxy] ℹ route /thirdPartyApplication -> NUXT_AUTH_BASE_URL (https://agent-studio-api.linkfox.vip)
+[app-proxy] ℹ route /thirdPartyApplication/** -> NUXT_AUTH_BASE_URL (https://agent-studio-api.linkfox.vip)
 ```
 
-- 每行包含：请求方法、客户端原始 `req.url`（含 query）、错误 code、上游完整地址（`buildUpstreamUrl` 结果，含 scheme://host/path?query）；query 按完整地址原样记录，不做脱敏。
-- 不包含请求头、cookie、authorization、请求体内容。
-- 约定：**响应体不泄露上游地址，仅服务端日志记录**。客户端可见的 502/504 响应体仍是 `{ "error": { "code", "message" } }`，不含上游地址等内部细节；ADR-0001 的“不泄露上游地址”约束只针对响应体，与服务端 error 日志不冲突。
+- 每条包含：路由路径模式、上游配置项对应的环境变量名、上游 origin（不含路径与 query）；
+- 不列出 `/__probe/**` 临时探针路由；
+- 每次启动只输出一次；配置校验失败时按原行为启动失败（用 `error` 级别输出 `[app-proxy] … 服务端配置校验失败：…`），不输出路由表。
+
+### 上游失败 error 日志（error，stderr）
+
+代理请求因上游连接失败返回 502 `UPSTREAM_UNAVAILABLE`，或等待上游响应头超时返回 504 `UPSTREAM_TIMEOUT` 时，以 `error` 级别输出一条日志（每次失败只输出一条）：
+
+```
+[app-proxy]  ERROR  upstream error: method=GET url=/thirdPartyApplication/get?x=1&clientId=lf_test code=UPSTREAM_UNAVAILABLE upstream=https://agent-studio-api.linkfox.vip/thirdPartyApplication/get?x=1&clientId=lf_test
+```
+
+- 每条包含：请求方法、客户端原始 `req.url`（含 query）、错误 code、上游完整地址（`buildUpstreamUrl` 结果，含 scheme://host/path?query）；query 按完整地址原样记录，不做脱敏；
+- 不包含请求头、cookie、authorization、请求体内容；
+- 约定：**响应体不泄露上游地址，仅服务端日志记录**。客户端可见的 502/504 响应体仍是 `{ "error": { "code", "message" } }`，不含上游地址等内部细节；ADR-0001 的“不泄露上游地址”约束只针对响应体，与服务端 error 日志不冲突；
 - 上游 4xx/5xx 原样透传、客户端提前断开、上游响应中途出错的情况不输出该日志。
 
 ## 测试
