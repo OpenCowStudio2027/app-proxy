@@ -3,6 +3,7 @@
  *
  * 通过启动构建后的生产产物（`.output/server/index.mjs`）验证真实启动与转发日志：
  *  - 启动时 stdout 输出路由表（路径模式、上游配置项环境变量名、上游 origin），每个路由一行且只输出一次；
+ *  - 日志统一经 consola logger（tag app-proxy，server/lib/logger.ts）输出；
  *  - 上游连接被拒（关闭的本地端口）→ 502，stderr 输出一条含完整上游地址的 error 日志，响应体不泄露上游地址；
  *  - 上游超时不返回响应头 → 504，stderr 输出一条含完整上游地址的 error 日志；
  *  - 上游 4xx 透传等其它情况不新增 error 日志。
@@ -22,6 +23,14 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const entry = '.output/server/index.mjs'
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * 日志经统一 logger（consola，tag = app-proxy）输出：info 级别会带 ℹ 徽标、error 级别会带 ERROR 徽标；
+ * 断言前先归一化为 `[app-proxy] <message>`。
+ */
+function normalizeLogLine(line: string): string {
+  return line.replace(/^\[app-proxy\]\s*(?:ℹ|ERROR)?\s*/, '[app-proxy] ')
+}
 
 async function builtEntryExists(): Promise<boolean> {
   try {
@@ -65,12 +74,17 @@ describe('可观测性日志（issue #17，需先 pnpm build，否则跳过）',
   async function startBuiltServer(overrides: Record<string, string>): Promise<RunningServer> {
     const env: NodeJS.ProcessEnv = { ...process.env }
     for (const envName of Object.values(CONFIG_ENV_NAMES)) delete env[envName]
+    // vitest 注入的 TEST=true 会让 consola 进入测试模式（只输出 error）；这里验证的是生产启动日志，删掉它以模拟生产环境。
+    delete env.TEST
     const port = await getFreePort()
     // toolGatewayBaseUrl 也是必填配置；未在用例中指定时给一个不会被日志输出的占位地址
     const childEnv = {
       ...env,
       HOST: '127.0.0.1',
       PORT: String(port),
+      // consola 在 NODE_ENV=test 下默认只输出 error 及以上级别；这里验证的是生产启动日志，
+      // 所以以 production 运行构建产物（与线上一致）。
+      NODE_ENV: 'production',
       NUXT_TOOL_GATEWAY_BASE_URL: 'http://127.0.0.1:9',
       ...overrides,
     }
@@ -130,13 +144,14 @@ describe('可观测性日志（issue #17，需先 pnpm build，否则跳过）',
       NUXT_TOOL_GATEWAY_BASE_URL: 'http://127.0.0.1:9',
     })
     try {
-      await waitFor(() => server.stdout().includes('[app-proxy] route /thirdPartyApplication/**'))
+      await waitFor(() => /\[app-proxy\].*route \/thirdPartyApplication\/\*\*/.test(server.stdout()))
       // 等一小段时间，确认不会重复输出
       await sleep(300)
       const routeLines = server.stdout()
         .split('\n')
         .map((line) => line.trim())
-        .filter((line) => line.startsWith('[app-proxy] route '))
+        .filter((line) => line.includes('[app-proxy]') && line.includes(' route /thirdPartyApplication'))
+        .map(normalizeLogLine)
       expect(routeLines).toEqual([
         `[app-proxy] route /thirdPartyApplication -> NUXT_AUTH_BASE_URL (${upstreamOrigin})`,
         `[app-proxy] route /thirdPartyApplication/** -> NUXT_AUTH_BASE_URL (${upstreamOrigin})`,
@@ -182,9 +197,10 @@ describe('可观测性日志（issue #17，需先 pnpm build，否则跳过）',
       const errorLines = server.stderr()
         .split('\n')
         .map((line) => line.trim())
-        .filter((line) => line.startsWith('[app-proxy] upstream error:'))
+        .filter((line) => line.includes('[app-proxy]') && line.includes('upstream error:'))
       expect(errorLines).toHaveLength(1)
       const line = errorLines[0]!
+      expect(normalizeLogLine(line).startsWith('[app-proxy] upstream error:')).toBe(true)
       expect(line).toContain('method=GET')
       expect(line).toContain(`url=${requestPath}`)
       expect(line).toContain('code=UPSTREAM_UNAVAILABLE')
@@ -232,9 +248,10 @@ describe('可观测性日志（issue #17，需先 pnpm build，否则跳过）',
       const linesAfterTimeout = server.stderr()
         .split('\n')
         .map((line) => line.trim())
-        .filter((line) => line.startsWith('[app-proxy] upstream error:'))
+        .filter((line) => line.includes('[app-proxy]') && line.includes('upstream error:'))
       expect(linesAfterTimeout).toHaveLength(1)
       const line = linesAfterTimeout[0]!
+      expect(normalizeLogLine(line).startsWith('[app-proxy] upstream error:')).toBe(true)
       expect(line).toContain('method=GET')
       expect(line).toContain(`url=${requestPath}`)
       expect(line).toContain('code=UPSTREAM_TIMEOUT')
@@ -248,7 +265,7 @@ describe('可观测性日志（issue #17，需先 pnpm build，否则跳过）',
       const linesAfter404 = server.stderr()
         .split('\n')
         .map((line2) => line2.trim())
-        .filter((line2) => line2.startsWith('[app-proxy] upstream error:'))
+        .filter((line2) => line2.includes('[app-proxy]') && line2.includes('upstream error:'))
       expect(linesAfter404).toHaveLength(1)
     } finally {
       await server.stop()
