@@ -57,7 +57,7 @@ describe('服务启动校验（需先 pnpm build，否则跳过）', () => {
       return
     }
     const { code, output } = await runBuiltServer(serverEnv({
-      NUXT_AUTH_BASE_URL: 'https://agent.linkfox.vip',
+      NUXT_AUTH_BASE_URL: 'https://agent-studio-api.linkfox.vip',
       NUXT_TOOL_GATEWAY_BASE_URL: 'https://tool-gateway.linkfox.com',
       NUXT_UPSTREAM_TIMEOUT_MS: 'abc',
     }))
