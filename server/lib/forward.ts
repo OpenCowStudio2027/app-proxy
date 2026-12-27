@@ -19,6 +19,7 @@
 import { request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { stripHopByHopHeaders, type HeaderMap } from '../utils/hop-by-hop'
+import { logUpstreamError } from './log'
 
 export const UPSTREAM_UNAVAILABLE_CODE = 'UPSTREAM_UNAVAILABLE'
 export const UPSTREAM_TIMEOUT_CODE = 'UPSTREAM_TIMEOUT'
@@ -86,6 +87,7 @@ export function forwardToUpstream(req: IncomingMessage, res: ServerResponse, opt
   return new Promise<void>((resolve) => {
     let settled = false
     let timedOut = false
+    let clientClosed = false
     let timer: ReturnType<typeof setTimeout> | undefined
 
     const finish = () => {
@@ -104,6 +106,7 @@ export function forwardToUpstream(req: IncomingMessage, res: ServerResponse, opt
     timer = setTimeout(() => {
       timedOut = true
       upstreamReq.destroy()
+      logUpstreamError({ method: req.method, requestUrl: req.url || '/', code: UPSTREAM_TIMEOUT_CODE, upstreamUrl: target })
       writeJsonError(res, 504, UPSTREAM_TIMEOUT_CODE, '上游服务响应超时')
       finish()
     }, options.timeoutMs)
@@ -128,18 +131,20 @@ export function forwardToUpstream(req: IncomingMessage, res: ServerResponse, opt
     })
 
     upstreamReq.on('error', () => {
-      if (timedOut) {
+      if (timedOut || clientClosed) {
         finish()
         return
       }
       // 上游连接失败（含连接被拒绝、连接被重置）且尚未发送响应头 → 502
+      logUpstreamError({ method: req.method, requestUrl: req.url || '/', code: UPSTREAM_UNAVAILABLE_CODE, upstreamUrl: target })
       writeJsonError(res, 502, UPSTREAM_UNAVAILABLE_CODE, '上游服务不可用')
       finish()
     })
 
     res.on('close', () => {
       if (!res.writableEnded) {
-        // 客户端提前断开：中止上游请求，避免连接泄露
+        // 客户端提前断开：中止上游请求，避免连接泄露（不属于 502/504，不输出 error 日志）
+        clientClosed = true
         upstreamReq.destroy()
       }
       finish()
