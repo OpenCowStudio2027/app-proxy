@@ -17,14 +17,14 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const read = (rel: string) => readFile(path.join(root, rel), 'utf8')
 
 const REQUIRED = {
-  authBaseUrl: 'https://agent.linkfox.vip',
+  authBaseUrl: 'https://agent-studio-api.linkfox.vip',
   toolGatewayBaseUrl: 'https://tool-gateway.linkfox.com',
 }
 
 describe('服务端配置层：默认值与类型转换', () => {
   it('只提供必填项时，数值与 Host 规则使用验收标准中的默认值', () => {
     const config = loadServerConfig(REQUIRED)
-    expect(config.authBaseUrl.toString()).toBe('https://agent.linkfox.vip/')
+    expect(config.authBaseUrl.toString()).toBe('https://agent-studio-api.linkfox.vip/')
     expect(config.toolGatewayBaseUrl.toString()).toBe('https://tool-gateway.linkfox.com/')
     expect(config.mcpGatewayBaseUrl).toBeNull()
     expect(config.upstreamTimeoutMs).toBe(DEFAULT_UPSTREAM_TIMEOUT_MS)
