@@ -20,6 +20,7 @@
 
 ## 分支、提交与 PR
 - 先 `git fetch origin`，从最新 `origin/main` 创建分支 `issue-<编号>-<简短描述>`。
+- **push 前同步 main**：push 前再次 `git fetch origin`；若 `git log HEAD..origin/main --oneline` 非空（main 已前进，尤其有其他 PR 合入），先 `git rebase origin/main`，再重新运行 `pnpm test` 与 `pnpm build` 并确认通过；若期间 main 又前进，重复此步骤。CI 的 `pull_request` 在 PR 分支与最新 `main` 的临时合并结果上运行，本地测试必须针对最新 `main` 验证。
 - 提交信息用 Conventional Commits（`feat:`、`fix:`、`chore:`、`docs:` 等），小步提交。
 - push 分支并用 `gh` 创建指向 `main` 的 PR，PR 描述引用 issue 编号并写清改动与验证结果。
 - 不直接推 `main`，不自动合并；由维护者 review。
