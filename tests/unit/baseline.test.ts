@@ -24,18 +24,20 @@ describe('工程基线', () => {
     expect(pkg.devDependencies?.['@nuxt/test-utils']).toBeTruthy()
   })
 
-  it('CI 使用 Node 24，保留 build job 且步骤顺序为 install → test → build', async () => {
+  it('CI 仅手动触发（workflow_dispatch），使用 Node 24，build job 步骤为 install → build（不含 test）', async () => {
     const ci = await read('.github/workflows/ci.yml')
     expect(ci).toMatch(/^\s{2}build:\s*$/m)
     expect(ci).toMatch(/node-version:\s*24\b/)
     expect(ci).not.toMatch(/node-version:\s*22\b/)
-    expect(ci).toMatch(/merge_group:/)
+    expect(ci).toMatch(/^on:\s*\n\s{2}workflow_dispatch:\s*$/m)
+    expect(ci).not.toMatch(/^\s{2}push:/m)
+    expect(ci).not.toMatch(/^\s{2}pull_request:/m)
+    expect(ci).not.toMatch(/^\s{2}merge_group:/m)
     const installAt = ci.indexOf('pnpm install --frozen-lockfile')
-    const testAt = ci.indexOf('pnpm test')
     const buildAt = ci.indexOf('pnpm build')
     expect(installAt).toBeGreaterThan(-1)
-    expect(testAt).toBeGreaterThan(installAt)
-    expect(buildAt).toBeGreaterThan(testAt)
+    expect(buildAt).toBeGreaterThan(installAt)
+    expect(ci).not.toContain('pnpm test')
   })
 
   it('README 为中文项目说明，包含测试小节且不再包含 Nuxt 模板文案', async () => {
