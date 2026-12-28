@@ -150,4 +150,38 @@ describe('服务启动校验（需先 pnpm build，否则跳过）', () => {
     expect(output).toContain('NUXT_TABLE_API_BASE_URL')
     expect(output).toContain('服务端配置校验失败')
   }, 20000)
+  it('环境变量覆盖时生产产物的 GET /__config 返回覆盖后的值', async ({ skip }) => {
+    if (!(await builtEntryExists())) {
+      skip()
+      return
+    }
+    const env = serverEnv({
+      NUXT_TABLE_API_BASE_URL: 'https://table.example.com',
+      NUXT_UPSTREAM_TIMEOUT_MS: '1234',
+    })
+    const port = Number(env.PORT)
+    const child = spawn(process.execPath, [entry], { cwd: root, env, stdio: 'ignore' })
+    try {
+      let body: Record<string, unknown> | undefined
+      for (let i = 0; i < 60; i++) {
+        try {
+          const res = await fetch(`http://127.0.0.1:${port}/__config`)
+          if (res.status === 200) {
+            body = (await res.json()) as Record<string, unknown>
+            break
+          }
+        } catch {
+          // 服务尚未就绪，继续等待
+        }
+        await new Promise((resolve) => setTimeout(resolve, 200))
+      }
+      expect(body, '应能请求生产产物的 GET /__config').toBeTruthy()
+      expect(body!.tableApiBaseUrl).toBe('https://table.example.com')
+      expect(body!.upstreamTimeoutMs).toBe(1234)
+      expect(body!.authBaseUrl).toBe(DEFAULT_AUTH_BASE_URL)
+      expect(body!.allowedHostPatterns).toHaveLength(2)
+    } finally {
+      child.kill('SIGTERM')
+    }
+  }, 20000)
 })
