@@ -95,6 +95,8 @@ export interface ForwardOptions {
   timeoutMs: number
   /** 转发前从请求路径上剥离的前缀（来自路由表的 stripPrefix，如 /tool-gateway）；不传则不剥。 */
   stripPrefix?: string
+  /** 额外覆盖/追加的请求头（issue #32：用换取到的 apiKey 覆盖 authorization）；头名大小写不敏感，在 hop-by-hop 剥离后应用。 */
+  headerOverrides?: Record<string, string>
 }
 
 /** 把当前请求转发到 options.baseUrl 对应的上游，响应直接写回 res。 */
@@ -103,6 +105,11 @@ export function forwardToUpstream(req: IncomingMessage, res: ServerResponse, opt
 
   // 请求头：剥离 hop-by-hop 头，删掉客户端原 Host 并按上游重设
   const headers: HeaderMap = stripHopByHopHeaders(req.headers as HeaderMap)
+  if (options.headerOverrides) {
+    for (const [name, value] of Object.entries(options.headerOverrides)) {
+      headers[name.toLowerCase()] = value
+    }
+  }
   delete headers.host
   headers.host = target.host
 
