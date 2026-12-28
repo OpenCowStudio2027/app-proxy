@@ -179,7 +179,6 @@ describe('服务启动校验（需先 pnpm build，否则跳过）', () => {
       expect(body!.tableApiBaseUrl).toBe('https://table.example.com')
       expect(body!.upstreamTimeoutMs).toBe(1234)
       expect(body!.authBaseUrl).toBe(DEFAULT_AUTH_BASE_URL)
-      expect(body!.allowedHostPatterns).toHaveLength(2)
     } finally {
       child.kill('SIGTERM')
     }

@@ -1,9 +1,10 @@
 /**
- * 服务端配置读取与校验（issue #6 / P1-04；issue #21 为三个上游地址增加默认值；issue #25 新增 Table API 上游地址）。
+ * 服务端配置读取与校验（issue #6 / P1-04；issue #21 为三个上游地址增加默认值；issue #25 新增 Table API 上游地址；
+ * issue #36 移除 Host 白名单配置）。
  *
  * 配置值来自 Nuxt runtimeConfig（仅服务端，不放进 public），
  * 可通过 NUXT_* 环境变量覆盖（见 .env.example 与 README「环境变量」）。
- * 本模块负责把原始值转换为正确类型（URL、数值、正则数组），
+ * 本模块负责把原始值转换为正确类型（URL、数值），
  * 上游地址为空时回退默认值；值非法时抛出带环境变量名的中文错误。
  */
 
@@ -15,7 +16,6 @@ export const CONFIG_ENV_NAMES = {
   upstreamTimeoutMs: 'NUXT_UPSTREAM_TIMEOUT_MS',
   apiKeyCacheTtlMs: 'NUXT_API_KEY_CACHE_TTL_MS',
   apiKeyCacheMaxEntries: 'NUXT_API_KEY_CACHE_MAX_ENTRIES',
-  allowedHostPatterns: 'NUXT_ALLOWED_HOST_PATTERNS',
 } as const
 
 export type ConfigKey = keyof typeof CONFIG_ENV_NAMES
@@ -27,15 +27,6 @@ export const DEFAULT_TABLE_API_BASE_URL = 'https://table-api.linkfox.com'
 export const DEFAULT_UPSTREAM_TIMEOUT_MS = 30000
 export const DEFAULT_API_KEY_CACHE_TTL_MS = 60000
 export const DEFAULT_API_KEY_CACHE_MAX_ENTRIES = 1000
-
-/**
- * 应用 API 的 Host 模式默认值：
- * 生产 `{slug}-api.app.linkfox.com`、预览 `{slug}-dev-api.app.linkfox.com`。
- */
-export const DEFAULT_ALLOWED_HOST_PATTERNS: readonly string[] = [
-  String.raw`^[a-z0-9-]+-api\.app\.linkfox\.com$`,
-  String.raw`^[a-z0-9-]+-dev-api\.app\.linkfox\.com$`,
-]
 
 export class ConfigValidationError extends Error {
   constructor(message: string) {
@@ -52,7 +43,6 @@ export interface ServerConfig {
   upstreamTimeoutMs: number
   apiKeyCacheTtlMs: number
   apiKeyCacheMaxEntries: number
-  allowedHostPatterns: RegExp[]
 }
 
 export type ServerConfigInput = Record<string, unknown>
@@ -134,53 +124,6 @@ export function parsePositiveNumber(
   return value
 }
 
-/**
- * 解析 allowedHostPatterns：支持字符串数组、逗号分隔字符串或 JSON 数组字符串；
- * 空值使用默认两条模式；每条编译为大小写不敏感（i）的 RegExp。
- */
-export function parseAllowedHostPatterns(raw: unknown): RegExp[] {
-  let entries: unknown[]
-  if (isBlank(raw)) {
-    entries = [...DEFAULT_ALLOWED_HOST_PATTERNS]
-  } else if (Array.isArray(raw)) {
-    entries = raw
-  } else if (typeof raw === 'string') {
-    const trimmed = raw.trim()
-    if (trimmed.startsWith('[')) {
-      let parsed: unknown
-      try {
-        parsed = JSON.parse(trimmed)
-      } catch {
-        fail(`${ref('allowedHostPatterns')} 不是合法的 JSON 数组：${trimmed}`)
-      }
-      if (!Array.isArray(parsed)) {
-        fail(`${ref('allowedHostPatterns')} 必须是字符串数组或逗号分隔字符串`)
-      }
-      entries = parsed
-    } else {
-      entries = trimmed.split(',').map((item) => item.trim()).filter((item) => item !== '')
-    }
-  } else {
-    fail(`${ref('allowedHostPatterns')} 必须是字符串数组或逗号分隔字符串，当前值类型为 ${typeof raw}`)
-  }
-
-  if (entries.length === 0) {
-    fail(`${ref('allowedHostPatterns')} 不能为空`)
-  }
-
-  return entries.map((entry) => {
-    if (typeof entry !== 'string' || entry.trim() === '') {
-      fail(`${ref('allowedHostPatterns')} 的每一项都必须是非空字符串`)
-    }
-    const source = entry.trim()
-    try {
-      return new RegExp(source, 'i')
-    } catch (error) {
-      fail(`${ref('allowedHostPatterns')} 包含非法正则 ${source}：${(error as Error).message}`)
-    }
-  })
-}
-
 /** 读取 runtimeConfig 原始值并完成类型转换与校验，得到完整服务端配置。 */
 export function loadServerConfig(input: ServerConfigInput): ServerConfig {
   return {
@@ -204,16 +147,7 @@ export function loadServerConfig(input: ServerConfigInput): ServerConfig {
       DEFAULT_API_KEY_CACHE_MAX_ENTRIES,
       { integer: true },
     ),
-    allowedHostPatterns: parseAllowedHostPatterns(input.allowedHostPatterns),
   }
-}
-
-/** 判断 Host 是否命中允许模式（大小写不敏感）。 */
-export function isAllowedHost(patterns: readonly RegExp[], host: string | null | undefined): boolean {
-  if (typeof host !== 'string') return false
-  const normalized = host.trim().toLowerCase()
-  if (normalized === '') return false
-  return patterns.some((pattern) => pattern.test(normalized))
 }
 
 /**
@@ -228,7 +162,6 @@ export interface PublicServerConfig {
   upstreamTimeoutMs: number
   apiKeyCacheTtlMs: number
   apiKeyCacheMaxEntries: number
-  allowedHostPatterns: string[]
 }
 
 /** GET /__config 返回的字段顺序（与 ServerConfig 的键一一对应）。 */
@@ -240,7 +173,6 @@ export const PUBLIC_CONFIG_KEYS: readonly ConfigKey[] = [
   'upstreamTimeoutMs',
   'apiKeyCacheTtlMs',
   'apiKeyCacheMaxEntries',
-  'allowedHostPatterns',
 ]
 
 /** URL 序列化：默认地址不含路径/query/hash 时不追加 URL.toString() 自动补的尾斜杠。 */
@@ -249,7 +181,7 @@ function serializeConfigUrl(url: URL): string {
   return url.toString()
 }
 
-/** 把校验后的 ServerConfig 转为只读展示用的纯 JSON 视图（RegExp 取 source）。 */
+/** 把校验后的 ServerConfig 转为只读展示用的纯 JSON 视图。 */
 export function serializeServerConfig(config: ServerConfig): PublicServerConfig {
   return {
     authBaseUrl: serializeConfigUrl(config.authBaseUrl),
@@ -259,6 +191,5 @@ export function serializeServerConfig(config: ServerConfig): PublicServerConfig 
     upstreamTimeoutMs: config.upstreamTimeoutMs,
     apiKeyCacheTtlMs: config.apiKeyCacheTtlMs,
     apiKeyCacheMaxEntries: config.apiKeyCacheMaxEntries,
-    allowedHostPatterns: config.allowedHostPatterns.map((pattern) => pattern.source),
   }
 }

@@ -6,7 +6,7 @@
  * 上游配置项与 stripPrefix 都由 server/lib/proxy-routes.ts 的路由表决定（与启动路由日志同一来源）。
  * 其余转发约束（流式请求体/响应、hop-by-hop 剥离、Host 重设、502/504）复用 server/lib/forward.ts。
  * issue #32：本路由标记 requiresApiKey，转发前校验 Authorization 并向 NUXT_AUTH_BASE_URL 换取 apiKey，
- * 用 apiKey 原值覆盖转发给上游的 Authorization（OPTIONS 预检放行）；实现见 server/lib/api-key-auth.ts。
+ * 用 apiKey 原值覆盖转发给上游的 Authorization（OPTIONS 预检不再走这里，由 CORS 中间件本地 204，见 issue #36）；实现见 server/lib/api-key-auth.ts。
  */
 import { defineEventHandler } from 'h3'
 import { resolveApiKeyAuthorization } from '../../lib/api-key-auth'
@@ -23,7 +23,7 @@ const handler = defineEventHandler(async (event) => {
     return
   }
   // issue #32：路由表标记 requiresApiKey 的路由先做 Authorization 校验并换取 apiKey，
-  // 取到 apiKey 后用其原值覆盖转发给业务上游的 Authorization（OPTIONS 预检直接放行）。
+  // 取到 apiKey 后用其原值覆盖转发给业务上游的 Authorization（OPTIONS 预检已由 CORS 中间件本地 204）。
   let headerOverrides: Record<string, string> | undefined
   if (route?.requiresApiKey) {
     const auth = await resolveApiKeyAuthorization(event.node.req, event.node.res, {

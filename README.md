@@ -17,6 +17,8 @@ server/               Nitro 服务端代码目录（API 路由、代理转发逻
 server/lib/config.ts  服务端配置读取与校验模块（runtimeConfig → 类型转换 + 校验）
 server/lib/forward.ts 反向代理转发核心（流式转发、hop-by-hop 剥离、502/504，供各转发路由复用）
 server/lib/api-key-auth.ts  `/tool-gateway/**` 与 `/table-api/**` 的 Authorization 校验与 apiKey 换取（issue #32）
+server/lib/cors.ts     CORS 响应头与 OPTIONS 预检 204 公共模块（issue #36）
+server/middleware/cors.ts  全局 CORS 中间件：所有响应加 CORS 头，任意路径 OPTIONS 本地 204（issue #36）
 server/routes/thirdPartyApplication/  `/thirdPartyApplication/**` → `NUXT_AUTH_BASE_URL` 转发路由
 server/routes/tool-gateway/  `/tool-gateway/**` → `NUXT_TOOL_GATEWAY_BASE_URL` 转发路由（移除 `/tool-gateway` 前缀）
 server/routes/table-api/  `/table-api/**` → `NUXT_TABLE_API_BASE_URL` 转发路由（移除 `/table-api` 前缀）
@@ -68,12 +70,10 @@ PORT=3000 pnpm start
 | `NUXT_UPSTREAM_TIMEOUT_MS` | 上游转发超时时间（毫秒，正数） | `30000` | 可选 |
 | `NUXT_API_KEY_CACHE_TTL_MS` | apiKey 内存缓存 TTL（毫秒，正数，占位值后续可调） | `60000` | 可选 |
 | `NUXT_API_KEY_CACHE_MAX_ENTRIES` | apiKey 内存缓存最大条目数（正整数） | `1000` | 可选 |
-| `NUXT_ALLOWED_HOST_PATTERNS` | 允许的应用 API Host 正则模式：逗号分隔或 JSON 数组，大小写不敏感 | 两条默认模式（见 .env.example） | 可选 |
 
 说明：
 
 - 变量命名遵循 Nuxt runtimeConfig 覆盖规则：`NUXT_` + 键名的 UPPER_SNAKE_CASE。
-- `NUXT_ALLOWED_HOST_PATTERNS` 留空时使用默认两条模式：`^[a-z0-9-]+-api\.app\.linkfox\.com$` 与 `^[a-z0-9-]+-dev-api\.app\.linkfox\.com$`。
 - 各上游地址（`NUXT_AUTH_BASE_URL`、`NUXT_TOOL_GATEWAY_BASE_URL`、`NUXT_MCP_GATEWAY_BASE_URL`、`NUXT_TABLE_API_BASE_URL`）有默认值，留空或删掉即用默认值，可直接启动；需要指向其它环境时再通过环境变量覆盖。
 
 ## 路由
@@ -90,14 +90,25 @@ PORT=3000 pnpm start
 - 请求与响应两个方向都剥离 hop-by-hop 头；请求方向重设 `Host` 为上游 host，`authorization` / `cookie` / `content-type` / `accept` 等端到端头原样透传；
 - 上游状态码、响应头（含多值 `set-cookie`）与响应体原样回传（包括 4xx/5xx）；
 - 上游连接失败返回 `502`（`UPSTREAM_UNAVAILABLE`），等待上游响应头超过 `NUXT_UPSTREAM_TIMEOUT_MS` 返回 `504`（`UPSTREAM_TIMEOUT`）；错误体为统一 JSON `{ "error": { "code", "message" } }`，不包含上游地址；超时只约束等待响应头的阶段，不会切断长 SSE 响应；
-- 客户端断开时中止上游请求。
+- 客户端断开时中止上游请求
+- 响应头统一套用本代理的 CORS 头（见下方 CORS）；不设置 Host / Origin 白名单，任意 Host 头请求均按正常流程转发
+
+### CORS（issue #36）
+
+允许任意来源访问本代理（包括浏览器跨域调用）：
+
+- 所有响应（代理转发响应、流式/SSE 响应、本地 JSON 错误体、`GET /__config`、首页 `GET /`、`/__probe/**`）都带四个响应头：`Access-Control-Allow-Origin: *`、`Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS`、`Access-Control-Allow-Headers: <客户端 Access-Control-Request-Headers 原值，未带时默认 Authorization, Content-Type, Accept>`、`Access-Control-Expose-Headers: *`
+- 不设置 `Access-Control-Allow-Credentials`（`*` 下不支持 credentials，带 cookie 的跨域不在支持范围）
+- 上游响应自带的 `Access-Control-*` 头会被清除，客户端只看到本代理的一套（`Access-Control-Allow-Origin` 只有一个且为 `*`）
+- 任意路径的 `OPTIONS` 预检请求由本服务直接响应 `204`（空 body）并带上述预检头：不转发上游、不做 Authorization 校验、不换取 apiKey（取代 #32 中 OPTIONS 透传上游的行为）
+- 实现：`server/lib/cors.ts`（公共函数）+ `server/middleware/cors.ts`（全局中间件）+ `server/lib/forward.ts` 写响应头时覆盖上游 CORS 头
 
 ### apiKey 鉴权（`/table-api/**` 与 `/tool-gateway/**`，issue #32）
 
 路由表（`server/lib/proxy-routes.ts`）中 `/table-api`、`/table-api/**`、`/tool-gateway`、`/tool-gateway/**` 标记 `requiresApiKey: true`，转发前由 `server/lib/api-key-auth.ts` 统一处理（`/thirdPartyApplication/**` 不做此处理）：
 
-- `OPTIONS` 预检请求全部放行透传：不校验 `Authorization`、不调用鉴权接口、不换取 apiKey；
-- 非 `OPTIONS` 请求：若 `Authorization` 缺失、为空字符串或纯空白，直接返回 HTTP `200`、`Content-Type: application/json; charset=utf-8`，响应体固定为 `{"error":{"code":401,"message":"Unauthorized"}}`；此时不调用鉴权接口、不请求业务上游；
+- `OPTIONS` 预检请求不进入鉴权流程：由 CORS 中间件（issue #36）本地直接响应 `204`，不校验 `Authorization`、不调用鉴权接口、不换取 apiKey、不请求上游；
+- 其余请求：若 `Authorization` 缺失、为空字符串或纯空白，直接返回 HTTP `200`、`Content-Type: application/json; charset=utf-8`，响应体固定为 `{"error":{"code":401,"message":"Unauthorized"}}`；此时不调用鉴权接口、不请求业务上游；
 - `Authorization` 有值：向 `{NUXT_AUTH_BASE_URL}/thirdPartyApplication/apiKey/get` 发起 `POST`（空请求体，携带原始 `Authorization` 与 `Accept: application/json`）。响应处理（命中即终止，不再请求业务上游）：
   - HTTP 200 且 `Content-Type` 为 JSON（`application/json` 或 `+json`）并解析成功 → 取 JSON 中的 `apiKey`；
   - 否则（非 200、非 JSON、或 JSON 解析失败）→ 返回 HTTP `200` + `{"error":{"code":401,"message":"Linkfox Unauthorized"}}`；
@@ -106,18 +117,18 @@ PORT=3000 pnpm start
   - 调用鉴权接口网络错误 → 502 `UPSTREAM_UNAVAILABLE`，等待响应头超时 → 504 `UPSTREAM_TIMEOUT`，均沿用统一 JSON 错误体，日志不输出 `Authorization` / `apiKey`；
 - 本阶段不做 apiKey 缓存：每次有效请求都实时换取。
 
-本条不做可信上下文校验（Host / `allowedHostPatterns` / Kong 注入头），属于后续 issue；`/data/**`、`/mcp` 等路由也由后续 issue 添加。
+本条不做可信上下文校验（Kong 注入头等），属于后续 issue；`/data/**`、`/mcp` 等路由也由后续 issue 添加。
 
 
 ### 首页与 `GET /__config`（issue #34）
 
 - 首页 `app/app.vue` 移除了 Nuxt 默认欢迎页，改为通过 `useFetch('/__config')` 读取服务端当前生效配置并展示表格：配置项键名、对应环境变量名（来自 `CONFIG_ENV_NAMES`）与当前生效值；键列表由接口返回对象动态遍历，后续新增配置自动出现。
-- `GET /__config`（`server/routes/__config.ts`）：只读、无鉴权、**不含任何密钥/凭证**，也不列入 `PROXY_ROUTES`（启动路由日志不新增条目）。内部复用 `loadServerConfig(useRuntimeConfig(event))`，返回经校验/默认值回退后的全部 `ServerConfig` 键（显式白名单，URL 为字符串、数字为数字、`allowedHostPatterns` 为正则 `source` 字符串数组）。
+- `GET /__config`（`server/routes/__config.ts`）：只读、无鉴权、**不含任何密钥/凭证**，也不列入 `PROXY_ROUTES`（启动路由日志不新增条目）。内部复用 `loadServerConfig(useRuntimeConfig(event))`，返回经校验/默认值回退后的全部 7 个 `ServerConfig` 键（显式白名单，URL 为字符串、数字为数字）。
 - 仅支持 `GET`；其它方法返回 `405` 与统一 JSON 错误体 `{ "error": { "code": 405, "message": "Method Not Allowed" } }`。接口日志不打印配置原始值。
 - 例如默认配置下 `curl -s http://localhost:3000/__config` 返回：
 
 ```json
-{"authBaseUrl":"https://agent-studio-api.linkfox.vip","toolGatewayBaseUrl":"https://tool-gateway.linkfox.com","mcpGatewayBaseUrl":"https://mcp-tool-gateway.linkfox.com","tableApiBaseUrl":"https://table-api.linkfox.com","upstreamTimeoutMs":30000,"apiKeyCacheTtlMs":60000,"apiKeyCacheMaxEntries":1000,"allowedHostPatterns":["^[a-z0-9-]+-api\\.app\\.linkfox\\.com$","^[a-z0-9-]+-dev-api\\.app\\.linkfox\\.com$"]}
+{"authBaseUrl":"https://agent-studio-api.linkfox.vip","toolGatewayBaseUrl":"https://tool-gateway.linkfox.com","mcpGatewayBaseUrl":"https://mcp-tool-gateway.linkfox.com","tableApiBaseUrl":"https://table-api.linkfox.com","upstreamTimeoutMs":30000,"apiKeyCacheTtlMs":60000,"apiKeyCacheMaxEntries":1000}
 ```
 
 ## 日志

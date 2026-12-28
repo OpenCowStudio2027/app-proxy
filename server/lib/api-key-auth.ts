@@ -2,8 +2,9 @@
  * apiKey 鉴权换取（issue #32）。
  *
  * 适用于路由表中 requiresApiKey 标记的路由（/table-api、/table-api/**、/tool-gateway、/tool-gateway/**）：
- *  - OPTIONS 预检请求直接放行（不校验 Authorization、不换取 apiKey，按现有逻辑透传）；
- *  - 非 OPTIONS 请求若 Authorization 缺失 / 空串 / 纯空白 → 返回 HTTP 200 的固定 JSON 错误体
+ *  - OPTIONS 预检请求不再进入本模块：由 CORS 中间件（server/middleware/cors.ts，issue #36）本地直接响应 204，
+ *    不校验 Authorization、不换取 apiKey、不请求上游；
+ *  - 其余请求若 Authorization 缺失 / 空串 / 纯空白 → 返回 HTTP 200 的固定 JSON 错误体
  *    {"error":{"code":401,"message":"Unauthorized"}}，不调用鉴权接口、不请求业务上游；
  *  - Authorization 有值 → POST {NUXT_AUTH_BASE_URL}/thirdPartyApplication/apiKey/get（空请求体，
  *    携带原始 Authorization 与 Accept: application/json）；
@@ -84,8 +85,6 @@ function writeJsonBody(res: ServerResponse, statusCode: number, contentType: str
 }
 
 export type ApiKeyAuthOutcome =
-  /** 放行并保持客户端原始请求头（OPTIONS 预检）。 */
-  | { kind: 'forward' }
   /** 取到 apiKey：调用方用 apiKey 原值覆盖转发给上游的 Authorization。 */
   | { kind: 'forward-with-api-key'; apiKey: string }
   /** 已写出响应（或客户端已断开），调用方直接结束，不再转发。 */
@@ -205,11 +204,6 @@ export async function resolveApiKeyAuthorization(
   res: ServerResponse,
   options: { authBaseUrl: URL; timeoutMs: number; method?: string; requestUrl?: string },
 ): Promise<ApiKeyAuthOutcome> {
-  // OPTIONS 预检请求全部放行透传
-  if ((options.method || req.method || 'GET').toUpperCase() === 'OPTIONS') {
-    return { kind: 'forward' }
-  }
-
   const authorization = readAuthorization(req.headers.authorization)
   if (authorization === null) {
     writeJsonBody(res, 200, JSON_CONTENT_TYPE, MISSING_AUTHORIZATION_BODY)

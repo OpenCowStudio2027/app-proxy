@@ -5,7 +5,7 @@
  *  - 鉴权假服务（NUXT_AUTH_BASE_URL）：处理 POST /thirdPartyApplication/apiKey/get，根据客户端 Authorization 返回成功/各种异常；
  *  - 业务假上游（NUXT_TABLE_API_BASE_URL / NUXT_TOOL_GATEWAY_BASE_URL）：回显收到的路径、方法、请求头与请求体。
  *
- * 覆盖：无/空/纯空白 Authorization → 200 Unauthorized 且不请求鉴权与业务上游；OPTIONS 放行透传；
+ * 覆盖：无/空/纯空白 Authorization → 200 Unauthorized 且不请求鉴权与业务上游；OPTIONS 由 CORS 中间件本地 204（issue #36）；
  * 换取成功 → 业务上游收到的 Authorization 为 apiKey 原值（无 Bearer，不是客户端 token）；
  * 鉴权接口非 200 / 非 JSON / 非法 JSON → 200 Linkfox Unauthorized；200 JSON 缺/空 apiKey → 原样返回；
  * 鉴权接口网络错误 → 502、超时 → 504；流式请求体、query、stripPrefix 回归；/thirdPartyApplication/** 不受影响。
@@ -210,37 +210,28 @@ describe('Authorization 缺失 / 空串 / 纯空白 → 200 Unauthorized，不�
   })
 })
 
-describe('OPTIONS 预检请求全部放行透传（issue #32）', () => {
-  for (const [path, expectedUrl] of [
-    ['/table-api/api/x', '/api/x'],
-    ['/tool-gateway/test?a=1', '/test?a=1'],
-  ] as const) {
-    it(`OPTIONS ${path} 无 Authorization 也直达业务上游，不调用鉴权接口`, async () => {
+describe('OPTIONS 预检由本服务本地 204（issue #36，取代 #32 的透传）', () => {
+  for (const path of ['/table-api/api/x', '/tool-gateway/test?a=1'] as const) {
+    it(`OPTIONS ${path} 本地 204 + CORS 预检头，不调用鉴权接口、不请求业务上游`, async () => {
       const res = await rawProxyRequest(path, {
         method: 'OPTIONS',
-        headers: { origin: 'https://admin.example.com', 'access-control-request-method': 'POST' },
+        headers: {
+          origin: 'https://admin.example.com',
+          'access-control-request-method': 'POST',
+          'access-control-request-headers': 'authorization,content-type',
+          authorization: 'Bearer good',
+        },
       })
-      expect(res.status).toBe(200)
-      const echo = JSON.parse(res.body) as EchoJson
-      expect(echo.method).toBe('OPTIONS')
-      expect(echo.url).toBe(expectedUrl)
-      expect(echo.headers.authorization).toBeUndefined()
+      expect(res.status).toBe(204)
+      expect(res.body).toBe('')
+      expect(res.headers['access-control-allow-origin']).toBe('*')
+      expect(res.headers['access-control-expose-headers']).toBe('*')
+      expect(String(res.headers['access-control-allow-methods'])).toContain('POST')
+      expect(res.headers['access-control-allow-headers']).toBe('authorization,content-type')
       expect(apiKeyCalls).toHaveLength(0)
-      expect(businessCalls).toHaveLength(1)
+      expect(businessCalls).toHaveLength(0)
     })
   }
-
-  it('OPTIONS 带 Authorization 也不换取 apiKey，原 Authorization 原样透传', async () => {
-    const res = await rawProxyRequest('/table-api/api/x', {
-      method: 'OPTIONS',
-      headers: { authorization: 'Bearer good' },
-    })
-    expect(res.status).toBe(200)
-    const echo = JSON.parse(res.body) as EchoJson
-    expect(echo.headers.authorization).toBe('Bearer good')
-    expect(apiKeyCalls).toHaveLength(0)
-    expect(businessCalls).toHaveLength(1)
-  })
 })
 
 describe('有 Authorization → 向 NUXT_AUTH_BASE_URL 换取 apiKey 并覆盖转发给业务上游（issue #32）', () => {

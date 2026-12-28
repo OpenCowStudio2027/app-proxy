@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import {
   CONFIG_ENV_NAMES,
-  DEFAULT_ALLOWED_HOST_PATTERNS,
   DEFAULT_API_KEY_CACHE_MAX_ENTRIES,
   DEFAULT_API_KEY_CACHE_TTL_MS,
   DEFAULT_AUTH_BASE_URL,
@@ -31,18 +30,17 @@ const EXPECTED_KEYS = [
   'upstreamTimeoutMs',
   'apiKeyCacheTtlMs',
   'apiKeyCacheMaxEntries',
-  'allowedHostPatterns',
 ]
 
 describe('GET /__config 配置序列化（issue #34）', () => {
-  it('返回 ServerConfig 的全部 8 个键，顺序与 CONFIG_ENV_NAMES 一致，无多余字段', () => {
+  it('返回 ServerConfig 的全部 7 个键，顺序与 CONFIG_ENV_NAMES 一致，无多余字段', () => {
     expect(PUBLIC_CONFIG_KEYS).toEqual(EXPECTED_KEYS)
     expect(Object.keys(CONFIG_ENV_NAMES)).toEqual(EXPECTED_KEYS)
     const view = serializeServerConfig(loadServerConfig({}))
     expect(Object.keys(view)).toEqual(EXPECTED_KEYS)
   })
 
-  it('未配置环境变量时返回默认值（URL 字符串、数字、正则 source 数组）', () => {
+  it('未配置环境变量时返回默认值（URL 字符串、数字）', () => {
     const view = serializeServerConfig(loadServerConfig({}))
     expect(view).toEqual({
       authBaseUrl: DEFAULT_AUTH_BASE_URL,
@@ -52,12 +50,9 @@ describe('GET /__config 配置序列化（issue #34）', () => {
       upstreamTimeoutMs: DEFAULT_UPSTREAM_TIMEOUT_MS,
       apiKeyCacheTtlMs: DEFAULT_API_KEY_CACHE_TTL_MS,
       apiKeyCacheMaxEntries: DEFAULT_API_KEY_CACHE_MAX_ENTRIES,
-      allowedHostPatterns: [...DEFAULT_ALLOWED_HOST_PATTERNS],
     })
     expect(typeof view.authBaseUrl).toBe('string')
     expect(typeof view.upstreamTimeoutMs).toBe('number')
-    expect(Array.isArray(view.allowedHostPatterns)).toBe(true)
-    expect(view.allowedHostPatterns).toHaveLength(2)
     expect(view.authBaseUrl).toBe('https://agent-studio-api.linkfox.vip')
     expect(view.tableApiBaseUrl).toBe('https://table-api.linkfox.com')
     expect(view.upstreamTimeoutMs).toBe(30000)
@@ -70,14 +65,12 @@ describe('GET /__config 配置序列化（issue #34）', () => {
       upstreamTimeoutMs: '1234',
       apiKeyCacheTtlMs: '500',
       apiKeyCacheMaxEntries: '10',
-      allowedHostPatterns: '^a\\.example\\.com$,b\\.example\\.com',
     }))
     expect(view.authBaseUrl).toBe('https://auth.example.com')
     expect(view.tableApiBaseUrl).toBe('https://table.example.com')
     expect(view.upstreamTimeoutMs).toBe(1234)
     expect(view.apiKeyCacheTtlMs).toBe(500)
     expect(view.apiKeyCacheMaxEntries).toBe(10)
-    expect(view.allowedHostPatterns).toEqual(['^a\\.example\\.com$', 'b\\.example\\.com'])
 
     const blank = serializeServerConfig(loadServerConfig({ tableApiBaseUrl: '   ', upstreamTimeoutMs: '' }))
     expect(blank.tableApiBaseUrl).toBe(DEFAULT_TABLE_API_BASE_URL)

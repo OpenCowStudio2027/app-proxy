@@ -9,7 +9,8 @@
  *  - 上游状态码 / 响应头（含多值 set-cookie）/ 响应体原样回传（包括 4xx/5xx）；
  *  - 上游连接失败且尚未发响应头时返回 502；等待上游响应头超时返回 504；
  *    错误体为统一 JSON（{ error: { code, message } }），不包含上游地址等内部细节；
- *  - 客户端断开（res close / req aborted）时中止上游请求，避免连接泄露。
+ *  - 客户端断开（res close / req aborted）时中止上游请求，避免连接泄露；
+ *  - issue #36：响应头统一套用本代理的 CORS 头（清除上游自带的 Access-Control-*）。
  *
  * 超时口径：只约束「发出请求 → 收到上游响应头」这段等待；响应头到达后不再计时，
  * 因此长连接 SSE 响应不会被 NUXT_UPSTREAM_TIMEOUT_MS 切断。
@@ -20,6 +21,7 @@
 import { request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { stripHopByHopHeaders, type HeaderMap } from '../utils/hop-by-hop'
+import { applyCorsHeaders } from './cors'
 import { logUpstreamError } from './log'
 
 export const UPSTREAM_UNAVAILABLE_CODE = 'UPSTREAM_UNAVAILABLE'
@@ -147,7 +149,8 @@ export function forwardToUpstream(req: IncomingMessage, res: ServerResponse, opt
         clearTimeout(timer)
         timer = undefined
       }
-      const responseHeaders = stripHopByHopHeaders(upstreamRes.headers as HeaderMap)
+      // 响应头：剥离 hop-by-hop 后统一套用本代理的 CORS 头（清除上游自带的 Access-Control-*，只保留一套）
+      const responseHeaders = applyCorsHeaders(stripHopByHopHeaders(upstreamRes.headers as HeaderMap), req.headers)
       const status = upstreamRes.statusCode || 502
       if (upstreamRes.statusMessage) {
         res.writeHead(status, upstreamRes.statusMessage, responseHeaders)
