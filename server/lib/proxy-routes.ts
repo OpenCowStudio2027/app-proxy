@@ -1,5 +1,6 @@
 /**
- * 代理路由表（issue #17；issue #23 新增 /tool-gateway 路由与 stripPrefix；issue #30 新增 /table-api 路由）。
+ * 代理路由表（issue #17；issue #23 新增 /tool-gateway 路由与 stripPrefix；issue #30 新增 /table-api 路由；
+ * issue #32 给 /tool-gateway、/table-api 路由增加 requiresApiKey 标记）。
  *
  * 启动路由日志与真实路由 handler 共用这一份定义，避免日志与实际转发漂移：
  *  - 日志从这里列出的 pattern / configKey 生成；
@@ -23,6 +24,8 @@ export interface ProxyRoute {
   configKey: UpstreamConfigKey
   /** 转发前从请求路径上剥离的前缀（如 /tool-gateway）；不设则原样保留请求路径。 */
   stripPrefix?: string
+  /** 是否需要前置 apiKey 鉴权（issue #32：校验 Authorization 并向 NUXT_AUTH_BASE_URL 换取 apiKey 后覆盖转发）。 */
+  requiresApiKey?: boolean
 }
 
 export const PROXY_ROUTES: readonly ProxyRoute[] = [
@@ -33,24 +36,28 @@ export const PROXY_ROUTES: readonly ProxyRoute[] = [
     prefix: '/tool-gateway',
     configKey: 'toolGatewayBaseUrl',
     stripPrefix: '/tool-gateway',
+    requiresApiKey: true,
   },
   {
     pattern: '/tool-gateway/**',
     prefix: '/tool-gateway/',
     configKey: 'toolGatewayBaseUrl',
     stripPrefix: '/tool-gateway',
+    requiresApiKey: true,
   },
   {
     pattern: '/table-api',
     prefix: '/table-api',
     configKey: 'tableApiBaseUrl',
     stripPrefix: '/table-api',
+    requiresApiKey: true,
   },
   {
     pattern: '/table-api/**',
     prefix: '/table-api/',
     configKey: 'tableApiBaseUrl',
     stripPrefix: '/table-api',
+    requiresApiKey: true,
   },
 ]
 
