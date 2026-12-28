@@ -1,10 +1,10 @@
 /**
- * 代理路由表（issue #17；issue #23 新增 /tool-gateway 路由与 stripPrefix）。
+ * 代理路由表（issue #17；issue #23 新增 /tool-gateway 路由与 stripPrefix；issue #30 新增 /table-api 路由）。
  *
  * 启动路由日志与真实路由 handler 共用这一份定义，避免日志与实际转发漂移：
  *  - 日志从这里列出的 pattern / configKey 生成；
  *  - 各路由 handler 用 matchProxyRoute() 找到 configKey 再取上游地址；
- *  - 需要移除路径前缀的路由在条目里声明 stripPrefix（如 /tool-gateway），由 handler 传给转发核心，
+ *  - 需要移除路径前缀的路由在条目里声明 stripPrefix（如 /tool-gateway、/table-api），由 handler 传给转发核心，
  *    不在 handler 里写死。
  *
  * 只列正式代理路由，不列 /__probe/** 临时探针路由。
@@ -39,6 +39,18 @@ export const PROXY_ROUTES: readonly ProxyRoute[] = [
     prefix: '/tool-gateway/',
     configKey: 'toolGatewayBaseUrl',
     stripPrefix: '/tool-gateway',
+  },
+  {
+    pattern: '/table-api',
+    prefix: '/table-api',
+    configKey: 'tableApiBaseUrl',
+    stripPrefix: '/table-api',
+  },
+  {
+    pattern: '/table-api/**',
+    prefix: '/table-api/',
+    configKey: 'tableApiBaseUrl',
+    stripPrefix: '/table-api',
   },
 ]
 

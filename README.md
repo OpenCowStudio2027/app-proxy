@@ -18,6 +18,7 @@ server/lib/config.ts  服务端配置读取与校验模块（runtimeConfig → �
 server/lib/forward.ts 反向代理转发核心（流式转发、hop-by-hop 剥离、502/504，供各转发路由复用）
 server/routes/thirdPartyApplication/  `/thirdPartyApplication/**` → `NUXT_AUTH_BASE_URL` 转发路由
 server/routes/tool-gateway/  `/tool-gateway/**` → `NUXT_TOOL_GATEWAY_BASE_URL` 转发路由（移除 `/tool-gateway` 前缀）
+server/routes/table-api/  `/table-api/**` → `NUXT_TABLE_API_BASE_URL` 转发路由（移除 `/table-api` 前缀）
 server/plugins/config.ts  服务启动时校验服务端配置的 Nitro 插件（失败则启动失败）
 tests/                自动化测试（Vitest + @nuxt/test-utils；unit/ 单元测试，e2e/ Nuxt 运行时测试）
 public/               静态资源（favicon、robots.txt 等）
@@ -79,6 +80,7 @@ PORT=3000 pnpm start
 | --- | --- | --- |
 | `/thirdPartyApplication/**`（含 `/thirdPartyApplication`，全部 HTTP 方法） | `NUXT_AUTH_BASE_URL`（`runtimeConfig.authBaseUrl`） | 原路径前缀与 query 透传（不剥前缀、不改写）；例：`POST /thirdPartyApplication/get?x=1` → `{NUXT_AUTH_BASE_URL}/thirdPartyApplication/get?x=1` |
 | `/tool-gateway/**`（含 `/tool-gateway`，全部 HTTP 方法） | `NUXT_TOOL_GATEWAY_BASE_URL`（`runtimeConfig.toolGatewayBaseUrl`） | 转发前移除 `/tool-gateway` 前缀（只剥一次），query 原样保留；例：`/tool-gateway/test?a=1` → `{NUXT_TOOL_GATEWAY_BASE_URL}/test?a=1`，`/tool-gateway` 与 `/tool-gateway/` → `{NUXT_TOOL_GATEWAY_BASE_URL}/` |
+| `/table-api/**`（含 `/table-api`，全部 HTTP 方法） | `NUXT_TABLE_API_BASE_URL`（`runtimeConfig.tableApiBaseUrl`） | 转发前移除 `/table-api` 前缀（只剥一次），query 原样保留；例：`/table-api/api/admin/setting/public` → `{NUXT_TABLE_API_BASE_URL}/api/admin/setting/public`，`/table-api/test?a=1` → `{NUXT_TABLE_API_BASE_URL}/test?a=1`，`/table-api` 与 `/table-api/` → `{NUXT_TABLE_API_BASE_URL}/` |
 
 转发约束见 [ADR-0001](./docs/adr/0001-nuxt-nitro-proxy.md)，实现在 `server/lib/forward.ts`：
 
@@ -108,10 +110,12 @@ PORT=3000 pnpm start
 [app-proxy] ℹ route /thirdPartyApplication/** -> NUXT_AUTH_BASE_URL (https://agent-studio-api.linkfox.vip)
 [app-proxy] ℹ route /tool-gateway -> NUXT_TOOL_GATEWAY_BASE_URL (https://tool-gateway.linkfox.com)
 [app-proxy] ℹ route /tool-gateway/** -> NUXT_TOOL_GATEWAY_BASE_URL (https://tool-gateway.linkfox.com)
+[app-proxy] ℹ route /table-api -> NUXT_TABLE_API_BASE_URL (https://table-api.linkfox.com)
+[app-proxy] ℹ route /table-api/** -> NUXT_TABLE_API_BASE_URL (https://table-api.linkfox.com)
 ```
 
 - 每条包含：路由路径模式、上游配置项对应的环境变量名、上游 origin（不含路径与 query）；
-- 路由表集中在 `server/lib/proxy-routes.ts`；需要移除路径前缀的路由（如 `/tool-gateway`）在条目中声明 `stripPrefix`，由路由 handler 传给 `buildUpstreamUrl`；
+- 路由表集中在 `server/lib/proxy-routes.ts`；需要移除路径前缀的路由（如 `/tool-gateway`、`/table-api`）在条目中声明 `stripPrefix`，由路由 handler 传给 `buildUpstreamUrl`；
 - 不列出 `/__probe/**` 临时探针路由；
 - 每次启动只输出一次；配置校验失败时按原行为启动失败（用 `error` 级别输出 `[app-proxy] … 服务端配置校验失败：…`），不输出路由表。
 

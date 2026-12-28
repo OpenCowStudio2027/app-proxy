@@ -29,19 +29,27 @@ afterEach(() => {
 })
 
 describe('代理路由表（server/lib/proxy-routes.ts）', () => {
-  it('包含 /thirdPartyApplication 与 /tool-gateway 两组路由，配置项分别为 authBaseUrl / toolGatewayBaseUrl，不含 /__probe/**', () => {
+  it('包含 /thirdPartyApplication、/tool-gateway 与 /table-api 三组路由，配置项分别为 authBaseUrl / toolGatewayBaseUrl / tableApiBaseUrl，不含 /__probe/**', () => {
     expect(PROXY_ROUTES.map((route) => route.pattern)).toEqual([
       '/thirdPartyApplication',
       '/thirdPartyApplication/**',
       '/tool-gateway',
       '/tool-gateway/**',
+      '/table-api',
+      '/table-api/**',
     ])
     for (const route of PROXY_ROUTES) {
-      expect(route.configKey).toBe(route.pattern.startsWith('/tool-gateway') ? 'toolGatewayBaseUrl' : 'authBaseUrl')
+      const expectedKey = route.pattern.startsWith('/tool-gateway')
+        ? 'toolGatewayBaseUrl'
+        : route.pattern.startsWith('/table-api')
+          ? 'tableApiBaseUrl'
+          : 'authBaseUrl'
+      expect(route.configKey).toBe(expectedKey)
       expect(route.pattern).not.toContain('__probe')
     }
     expect(envNameForConfigKey('authBaseUrl')).toBe('NUXT_AUTH_BASE_URL')
     expect(envNameForConfigKey('toolGatewayBaseUrl')).toBe('NUXT_TOOL_GATEWAY_BASE_URL')
+    expect(envNameForConfigKey('tableApiBaseUrl')).toBe('NUXT_TABLE_API_BASE_URL')
   })
 
   it('matchProxyRoute 匹配 /thirdPartyApplication 与子路径，不匹配其它路径', () => {
@@ -96,6 +104,8 @@ describe('可观测性日志格式（server/lib/log.ts）', () => {
       'route /thirdPartyApplication/** -> NUXT_AUTH_BASE_URL (https://agent-studio-api.linkfox.vip)',
       'route /tool-gateway -> NUXT_TOOL_GATEWAY_BASE_URL (https://tool-gateway.linkfox.com)',
       'route /tool-gateway/** -> NUXT_TOOL_GATEWAY_BASE_URL (https://tool-gateway.linkfox.com)',
+      'route /table-api -> NUXT_TABLE_API_BASE_URL (https://table-api.linkfox.com)',
+      'route /table-api/** -> NUXT_TABLE_API_BASE_URL (https://table-api.linkfox.com)',
     ])
     expect(errors).toEqual([])
   })
@@ -109,11 +119,13 @@ describe('可观测性日志格式（server/lib/log.ts）', () => {
       mcpGatewayBaseUrl: new URL('https://mcp-tool-gateway.linkfox.com'),
       tableApiBaseUrl: new URL('https://table-api.linkfox.com'),
     })
-    expect(infoSpy).toHaveBeenCalledTimes(4)
+    expect(infoSpy).toHaveBeenCalledTimes(6)
     expect(infoSpy).toHaveBeenNthCalledWith(1, 'route /thirdPartyApplication -> NUXT_AUTH_BASE_URL (https://agent-studio-api.linkfox.vip)')
     expect(infoSpy).toHaveBeenNthCalledWith(2, 'route /thirdPartyApplication/** -> NUXT_AUTH_BASE_URL (https://agent-studio-api.linkfox.vip)')
     expect(infoSpy).toHaveBeenNthCalledWith(3, 'route /tool-gateway -> NUXT_TOOL_GATEWAY_BASE_URL (https://tool-gateway.linkfox.com)')
     expect(infoSpy).toHaveBeenNthCalledWith(4, 'route /tool-gateway/** -> NUXT_TOOL_GATEWAY_BASE_URL (https://tool-gateway.linkfox.com)')
+    expect(infoSpy).toHaveBeenNthCalledWith(5, 'route /table-api -> NUXT_TABLE_API_BASE_URL (https://table-api.linkfox.com)')
+    expect(infoSpy).toHaveBeenNthCalledWith(6, 'route /table-api/** -> NUXT_TABLE_API_BASE_URL (https://table-api.linkfox.com)')
     expect(errorSpy).not.toHaveBeenCalled()
   })
 
@@ -177,6 +189,18 @@ describe('启动日志与真实路由引用同一来源', () => {
     expect(handler).not.toContain('config.toolGatewayBaseUrl')
     expect(handler).not.toContain("stripPrefix: '/tool-gateway'")
     const index = await read('server/routes/tool-gateway/index.ts')
+    expect(index).toContain("from './[...slug]'")
+  })
+
+  it('/table-api 路由 handler 同样通过路由表匹配上游并传递 stripPrefix，不写死 configKey 或前缀（issue #30）', async () => {
+    const handler = await read('server/routes/table-api/[...slug].ts')
+    expect(handler).toContain("from '../../lib/proxy-routes'")
+    expect(handler).toContain('matchProxyRoute')
+    expect(handler).toContain('config[route.configKey]')
+    expect(handler).toContain('stripPrefix: route?.stripPrefix')
+    expect(handler).not.toContain('config.tableApiBaseUrl')
+    expect(handler).not.toContain("stripPrefix: '/table-api'")
+    const index = await read('server/routes/table-api/index.ts')
     expect(index).toContain("from './[...slug]'")
   })
 
