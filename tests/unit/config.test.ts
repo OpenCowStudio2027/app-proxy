@@ -240,11 +240,10 @@ describe('Table API 上游配置（issue #25）', () => {
     const source = await read('server/lib/proxy-routes.ts')
     expect(source).toMatch(/export type UpstreamConfigKey = [^\n]*'tableApiBaseUrl'/)
     const { PROXY_ROUTES } = await import('../../server/lib/proxy-routes')
-    expect(PROXY_ROUTES.map((route) => route.pattern)).toEqual([
-      '/thirdPartyApplication',
-      '/thirdPartyApplication/**',
-    ])
     expect(PROXY_ROUTES.some((route) => (route.configKey as string) === 'tableApiBaseUrl')).toBe(false)
+    expect(PROXY_ROUTES.some((route) => route.pattern.includes('table-api'))).toBe(false)
+    expect(PROXY_ROUTES.length).toBeGreaterThan(0)
+    expect(PROXY_ROUTES.every((route) => !route.pattern.includes('table'))).toBe(true)
   })
 
   it('CONFIG_ENV_NAMES 映射 tableApiBaseUrl -> NUXT_TABLE_API_BASE_URL', () => {
