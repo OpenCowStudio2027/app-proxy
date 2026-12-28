@@ -5,6 +5,7 @@ import {
   DEFAULT_API_KEY_CACHE_TTL_MS,
   DEFAULT_AUTH_BASE_URL,
   DEFAULT_MCP_GATEWAY_BASE_URL,
+  DEFAULT_TABLE_API_BASE_URL,
   DEFAULT_TOOL_GATEWAY_BASE_URL,
   DEFAULT_UPSTREAM_TIMEOUT_MS,
 } from './server/lib/config'
@@ -17,6 +18,7 @@ export default defineNuxtConfig({
     authBaseUrl: DEFAULT_AUTH_BASE_URL,
     toolGatewayBaseUrl: DEFAULT_TOOL_GATEWAY_BASE_URL,
     mcpGatewayBaseUrl: DEFAULT_MCP_GATEWAY_BASE_URL,
+    tableApiBaseUrl: DEFAULT_TABLE_API_BASE_URL,
     upstreamTimeoutMs: DEFAULT_UPSTREAM_TIMEOUT_MS,
     apiKeyCacheTtlMs: DEFAULT_API_KEY_CACHE_TTL_MS,
     apiKeyCacheMaxEntries: DEFAULT_API_KEY_CACHE_MAX_ENTRIES,

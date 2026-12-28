@@ -49,7 +49,7 @@ export function formatUpstreamErrorLogLine(info: {
 
 /** 启动时以 info 级别输出代理路由表（每个路由一条，跳过未配置上游的路由）。 */
 export function logProxyRoutes(
-  config: Pick<ServerConfig, 'authBaseUrl' | 'toolGatewayBaseUrl' | 'mcpGatewayBaseUrl'>,
+  config: Pick<ServerConfig, 'authBaseUrl' | 'toolGatewayBaseUrl' | 'mcpGatewayBaseUrl' | 'tableApiBaseUrl'>,
   logger: LogSink = appLogger,
 ): void {
   for (const route of PROXY_ROUTES) {

@@ -12,7 +12,7 @@
 import { CONFIG_ENV_NAMES, type ConfigKey } from './config'
 
 /** 可作为上游地址的配置项（URL 类型）。 */
-export type UpstreamConfigKey = 'authBaseUrl' | 'toolGatewayBaseUrl' | 'mcpGatewayBaseUrl'
+export type UpstreamConfigKey = 'authBaseUrl' | 'toolGatewayBaseUrl' | 'mcpGatewayBaseUrl' | 'tableApiBaseUrl'
 
 export interface ProxyRoute {
   /** 日志中展示的路径模式，如 /thirdPartyApplication/**。 */
