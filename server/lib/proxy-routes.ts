@@ -1,9 +1,11 @@
 /**
- * 代理路由表（issue #17）。
+ * 代理路由表（issue #17；issue #23 新增 /tool-gateway 路由与 stripPrefix）。
  *
  * 启动路由日志与真实路由 handler 共用这一份定义，避免日志与实际转发漂移：
  *  - 日志从这里列出的 pattern / configKey 生成；
- *  - /thirdPartyApplication 路由 handler 用 matchProxyRoute() 找到 configKey 再取上游地址。
+ *  - 各路由 handler 用 matchProxyRoute() 找到 configKey 再取上游地址；
+ *  - 需要移除路径前缀的路由在条目里声明 stripPrefix（如 /tool-gateway），由 handler 传给转发核心，
+ *    不在 handler 里写死。
  *
  * 只列正式代理路由，不列 /__probe/** 临时探针路由。
  */
@@ -19,11 +21,25 @@ export interface ProxyRoute {
   prefix: string
   /** 对应上游地址的配置项名。 */
   configKey: UpstreamConfigKey
+  /** 转发前从请求路径上剥离的前缀（如 /tool-gateway）；不设则原样保留请求路径。 */
+  stripPrefix?: string
 }
 
 export const PROXY_ROUTES: readonly ProxyRoute[] = [
   { pattern: '/thirdPartyApplication', prefix: '/thirdPartyApplication', configKey: 'authBaseUrl' },
   { pattern: '/thirdPartyApplication/**', prefix: '/thirdPartyApplication/', configKey: 'authBaseUrl' },
+  {
+    pattern: '/tool-gateway',
+    prefix: '/tool-gateway',
+    configKey: 'toolGatewayBaseUrl',
+    stripPrefix: '/tool-gateway',
+  },
+  {
+    pattern: '/tool-gateway/**',
+    prefix: '/tool-gateway/',
+    configKey: 'toolGatewayBaseUrl',
+    stripPrefix: '/tool-gateway',
+  },
 ]
 
 /** 根据请求 pathname 匹配代理路由；无匹配返回 undefined。 */
