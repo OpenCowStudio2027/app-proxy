@@ -1,5 +1,5 @@
 /**
- * 服务端配置读取与校验（issue #6 / P1-04；issue #21 为三个上游地址增加默认值）。
+ * 服务端配置读取与校验（issue #6 / P1-04；issue #21 为三个上游地址增加默认值；issue #25 新增 Table API 上游地址）。
  *
  * 配置值来自 Nuxt runtimeConfig（仅服务端，不放进 public），
  * 可通过 NUXT_* 环境变量覆盖（见 .env.example 与 README「环境变量」）。
@@ -11,6 +11,7 @@ export const CONFIG_ENV_NAMES = {
   authBaseUrl: 'NUXT_AUTH_BASE_URL',
   toolGatewayBaseUrl: 'NUXT_TOOL_GATEWAY_BASE_URL',
   mcpGatewayBaseUrl: 'NUXT_MCP_GATEWAY_BASE_URL',
+  tableApiBaseUrl: 'NUXT_TABLE_API_BASE_URL',
   upstreamTimeoutMs: 'NUXT_UPSTREAM_TIMEOUT_MS',
   apiKeyCacheTtlMs: 'NUXT_API_KEY_CACHE_TTL_MS',
   apiKeyCacheMaxEntries: 'NUXT_API_KEY_CACHE_MAX_ENTRIES',
@@ -22,6 +23,7 @@ export type ConfigKey = keyof typeof CONFIG_ENV_NAMES
 export const DEFAULT_AUTH_BASE_URL = 'https://agent-studio-api.linkfox.vip'
 export const DEFAULT_TOOL_GATEWAY_BASE_URL = 'https://tool-gateway.linkfox.com'
 export const DEFAULT_MCP_GATEWAY_BASE_URL = 'https://mcp-tool-gateway.linkfox.com'
+export const DEFAULT_TABLE_API_BASE_URL = 'https://table-api.linkfox.com'
 export const DEFAULT_UPSTREAM_TIMEOUT_MS = 30000
 export const DEFAULT_API_KEY_CACHE_TTL_MS = 60000
 export const DEFAULT_API_KEY_CACHE_MAX_ENTRIES = 1000
@@ -46,6 +48,7 @@ export interface ServerConfig {
   authBaseUrl: URL
   toolGatewayBaseUrl: URL
   mcpGatewayBaseUrl: URL
+  tableApiBaseUrl: URL
   upstreamTimeoutMs: number
   apiKeyCacheTtlMs: number
   apiKeyCacheMaxEntries: number
@@ -189,6 +192,9 @@ export function loadServerConfig(input: ServerConfigInput): ServerConfig {
     })!,
     mcpGatewayBaseUrl: parseHttpUrl('mcpGatewayBaseUrl', input.mcpGatewayBaseUrl, {
       defaultValue: DEFAULT_MCP_GATEWAY_BASE_URL,
+    })!,
+    tableApiBaseUrl: parseHttpUrl('tableApiBaseUrl', input.tableApiBaseUrl, {
+      defaultValue: DEFAULT_TABLE_API_BASE_URL,
     })!,
     upstreamTimeoutMs: parsePositiveNumber('upstreamTimeoutMs', input.upstreamTimeoutMs, DEFAULT_UPSTREAM_TIMEOUT_MS),
     apiKeyCacheTtlMs: parsePositiveNumber('apiKeyCacheTtlMs', input.apiKeyCacheTtlMs, DEFAULT_API_KEY_CACHE_TTL_MS),

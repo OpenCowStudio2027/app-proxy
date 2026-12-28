@@ -25,6 +25,7 @@ describe('统一 logger（vi.mock consola）', () => {
       authBaseUrl: new URL('https://agent-studio-api.linkfox.vip'),
       toolGatewayBaseUrl: new URL('https://tool-gateway.linkfox.com'),
       mcpGatewayBaseUrl: new URL('https://mcp-tool-gateway.linkfox.com'),
+      tableApiBaseUrl: new URL('https://table-api.linkfox.com'),
     })
     const infoCalls = info.mock.calls.map((call) => call[0] as string)
     const routeInfos = infoCalls.filter((message) => message.startsWith('route '))

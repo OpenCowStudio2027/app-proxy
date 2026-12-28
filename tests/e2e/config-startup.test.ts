@@ -104,6 +104,7 @@ describe('服务启动校验（需先 pnpm build，否则跳过）', () => {
       NUXT_AUTH_BASE_URL: '',
       NUXT_TOOL_GATEWAY_BASE_URL: '',
       NUXT_MCP_GATEWAY_BASE_URL: '',
+      NUXT_TABLE_API_BASE_URL: '',
     }))
     expect(started, `应启动成功并输出路由表，实际输出：${output}`).toBe(true)
     const defaultOrigin = new URL(DEFAULT_AUTH_BASE_URL).origin
@@ -134,6 +135,19 @@ describe('服务启动校验（需先 pnpm build，否则跳过）', () => {
     }))
     expect(code, `启动应失败（非 0 退出），实际输出：${output}`).not.toBe(0)
     expect(output).toContain('NUXT_AUTH_BASE_URL')
+    expect(output).toContain('服务端配置校验失败')
+  }, 20000)
+
+  it('NUXT_TABLE_API_BASE_URL 非法时启动失败，输出包含环境变量名', async ({ skip }) => {
+    if (!(await builtEntryExists())) {
+      skip()
+      return
+    }
+    const { code, output } = await runBuiltServer(serverEnv({
+      NUXT_TABLE_API_BASE_URL: 'not-a-url',
+    }))
+    expect(code, `启动应失败（非 0 退出），实际输出：${output}`).not.toBe(0)
+    expect(output).toContain('NUXT_TABLE_API_BASE_URL')
     expect(output).toContain('服务端配置校验失败')
   }, 20000)
 })
