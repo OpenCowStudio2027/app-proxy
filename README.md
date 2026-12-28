@@ -173,4 +173,4 @@ describe('Nuxt 运行时', () => {
 
 ## 开发约定
 
-选单规则、分支命名、提交信息（Conventional Commits）、PR 描述要求（含「测试信息」章节）、分支保护与合并队列等约定，见 [AGENTS.md](./AGENTS.md)。
+选单规则、分支命名、提交信息（Conventional Commits）、PR 描述要求（含「测试信息」章节）、分支保护与合并等约定，见 [AGENTS.md](./AGENTS.md)。
