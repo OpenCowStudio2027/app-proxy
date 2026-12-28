@@ -53,13 +53,13 @@ PORT=3000 pnpm start
 
 ## 环境变量
 
-服务端配置集中在 `nuxt.config.ts` 的 `runtimeConfig`（仅服务端，不放进 `public`），全部可通过 `NUXT_*` 环境变量覆盖。读取与校验封装在 `server/lib/config.ts`；`server/plugins/config.ts` 在服务启动时校验一次，必填项缺失或值非法时服务启动失败，并输出包含环境变量名的中文错误。示例见 [.env.example](./.env.example)（不含真实密钥；`.env` 已被忽略，请勿提交）。
+服务端配置集中在 `nuxt.config.ts` 的 `runtimeConfig`（仅服务端，不放进 `public`），全部可通过 `NUXT_*` 环境变量覆盖。读取与校验封装在 `server/lib/config.ts`；`server/plugins/config.ts` 在服务启动时校验一次，配置值非法时服务启动失败，并输出包含环境变量名的中文错误。三个上游地址均有默认值，未配置任何 `NUXT_*` 环境变量也能直接启动。示例见 [.env.example](./.env.example)（不含真实密钥；`.env` 已被忽略，请勿提交）。
 
 | 变量名 | 含义 | 默认值 | 是否必填 |
 | --- | --- | --- | --- |
-| `NUXT_AUTH_BASE_URL` | 鉴权服务上游地址（http/https），对应 `runtimeConfig.authBaseUrl` | 无 | 必填 |
-| `NUXT_TOOL_GATEWAY_BASE_URL` | Tool Gateway 上游地址（http/https），对应 `runtimeConfig.toolGatewayBaseUrl` | 无 | 必填 |
-| `NUXT_MCP_GATEWAY_BASE_URL` | MCP Gateway 上游地址（http/https），P1 阶段可留空，MCP 阶段使用 | 空 | 可选 |
+| `NUXT_AUTH_BASE_URL` | 鉴权服务上游地址（http/https），对应 `runtimeConfig.authBaseUrl` | `https://agent-studio-api.linkfox.vip` | 可选（留空用默认值） |
+| `NUXT_TOOL_GATEWAY_BASE_URL` | Tool Gateway 上游地址（http/https），对应 `runtimeConfig.toolGatewayBaseUrl` | `https://tool-gateway.linkfox.com` | 可选（留空用默认值） |
+| `NUXT_MCP_GATEWAY_BASE_URL` | MCP Gateway 上游地址（http/https），对应 `runtimeConfig.mcpGatewayBaseUrl`；MCP 阶段使用 | `https://mcp-tool-gateway.linkfox.com` | 可选（留空用默认值） |
 | `NUXT_UPSTREAM_TIMEOUT_MS` | 上游转发超时时间（毫秒，正数） | `30000` | 可选 |
 | `NUXT_API_KEY_CACHE_TTL_MS` | apiKey 内存缓存 TTL（毫秒，正数，占位值后续可调） | `60000` | 可选 |
 | `NUXT_API_KEY_CACHE_MAX_ENTRIES` | apiKey 内存缓存最大条目数（正整数） | `1000` | 可选 |
@@ -69,7 +69,7 @@ PORT=3000 pnpm start
 
 - 变量命名遵循 Nuxt runtimeConfig 覆盖规则：`NUXT_` + 键名的 UPPER_SNAKE_CASE。
 - `NUXT_ALLOWED_HOST_PATTERNS` 留空时使用默认两条模式：`^[a-z0-9-]+-api\.app\.linkfox\.com$` 与 `^[a-z0-9-]+-dev-api\.app\.linkfox\.com$`。
-- 本地开发可把 `.env.example` 复制为 `.env`，填入 `NUXT_AUTH_BASE_URL`、`NUXT_TOOL_GATEWAY_BASE_URL` 后启动。
+- 三个上游地址（`NUXT_AUTH_BASE_URL`、`NUXT_TOOL_GATEWAY_BASE_URL`、`NUXT_MCP_GATEWAY_BASE_URL`）有默认值，留空或删掉即用默认值，可直接启动；需要指向其它环境时再通过环境变量覆盖。
 
 ## 路由
 
