@@ -20,7 +20,7 @@
 
 ## 分支、提交与 PR
 - 先 `git fetch origin`，从最新 `origin/main` 创建分支 `issue-<编号>-<简短描述>`。
-- **push 前同步 main**：push 前再次 `git fetch origin`；若 `git log HEAD..origin/main --oneline` 非空（main 已前进，尤其有其他 PR 合入），先 `git rebase origin/main`，再重新运行 `pnpm test` 与 `pnpm build` 并确认通过；若期间 main 又前进，重复此步骤。CI 的 `pull_request` 在 PR 分支与最新 `main` 的临时合并结果上运行，本地测试必须针对最新 `main` 验证。
+- **push 前同步 main**：push 前再次 `git fetch origin`；若 `git log HEAD..origin/main --oneline` 非空（main 已前进，尤其有其他 PR 合入），先 `git rebase origin/main`，再重新运行 `pnpm test` 与 `pnpm build` 并确认通过；若期间 main 又前进，重复此步骤。main 是所有已合入 PR 合并后的结果，本地测试必须针对最新 `main` 验证。
 - 提交信息用 Conventional Commits（`feat:`、`fix:`、`chore:`、`docs:` 等），小步提交。
 - push 分支并用 `gh` 创建指向 `main` 的 PR，PR 描述引用 issue 编号并写清改动与验证结果。
 - 不直接推 `main`，不自动合并；由维护者 review。
@@ -31,17 +31,19 @@
 - 用户的本地电脑会配置真实运行环境。依赖真实环境、密钥或外部服务的场景，在 PR 中列出明确的手工测试步骤与预期结果，并标注“待用户在真实环境验证”，不得声称已验证。
 - UI 改动需在本地启动 dev server 验证（默认端口被占用就换端口），并在 PR 中说明验证结果或附截图。
 - PR 描述必须包含“测试信息”：新增/更新的测试用例、执行的命令与结果、人工验证步骤或截图。
-- PR 上由 GitHub Actions 跑 CI。
+- CI 不再随 PR 自动运行（`.github/workflows/ci.yml` 仅保留 `workflow_dispatch` 手动触发，可手动运行 `pnpm build`），PR 不再有远程必需检查。
+- 合入前必须在本地跑 `pnpm test` 与 `pnpm build` 且均全绿，并将命令与结果写入 PR 的「测试信息」；未全绿不得开 PR / 请求合入。
 
 ## 边界
 - 不提交 `.env` 或任何密钥、token。
 - 不顺手修改与当前 issue 无关的代码。
 - 不猜需求；有歧义先问。
 
-## 分支保护与合并队列
+## 分支保护与合并
 - `main` 由 ruleset `protect-main` 保护：只能通过 PR 合入，禁止直接 push、强推与删除。
-- 必需检查：CI 的 `build`（`.github/workflows/ci.yml`，含 `pull_request` 与 `merge_group` 触发）。
-- 合并方式：Merge queue（squash）；PR 通过必需检查后加入队列，由队列校验临时合并组后合入。
+- 不再有必需检查，不使用 merge queue：PR 可直接 Merge（建议 Squash and merge，保持 main 历史一次一 issue 一条提交）。
+- 合入前必须在本地跑 `pnpm test` 与 `pnpm build` 均全绿，并写入 PR 的「测试信息」；未全绿不得开 PR / 请求合入。
+- 远程 CI（`.github/workflows/ci.yml`）仅保留 `workflow_dispatch` 手动触发 `pnpm build`，需要时在 Actions 页面手动运行。
 
 ## 返工（needs-rework）
 - **触发与标记**：由维护者/产品经理修订验收标准并在 PR 留返工说明后，给 issue 加 `needs-rework` label。issue 保持 open，不改优先级 label；带 `needs-rework` 的 issue 不按 `needs-info` 处理。
