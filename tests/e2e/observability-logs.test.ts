@@ -132,34 +132,43 @@ describe('可观测性日志（issue #17，需先 pnpm build，否则跳过）',
     }
   }
 
-  it('启动时 stdout 输出路由表：每行带 [app-proxy]，含路径模式、环境变量名、上游 origin；每个路由仅一次，不列 __probe', async ({ skip }) => {
+  it('启动时 stdout 输出路由表（含 /thirdPartyApplication 与 /tool-gateway）：每行带 [app-proxy]，含路径模式、环境变量名、上游 origin；每个路由仅一次，不列 __probe', async ({ skip }) => {
     if (!(await builtEntryExists())) {
       skip()
       return
     }
     const upstreamPort = await getFreePort()
     const upstreamOrigin = `http://127.0.0.1:${upstreamPort}`
+    const toolGatewayPort = await getFreePort()
+    const toolGatewayOrigin = `http://127.0.0.1:${toolGatewayPort}`
     const server = await startBuiltServer({
       NUXT_AUTH_BASE_URL: upstreamOrigin,
-      NUXT_TOOL_GATEWAY_BASE_URL: 'http://127.0.0.1:9',
+      NUXT_TOOL_GATEWAY_BASE_URL: toolGatewayOrigin,
     })
     try {
-      await waitFor(() => /\[app-proxy\].*route \/thirdPartyApplication\/\*\*/.test(server.stdout()))
+      await waitFor(
+        () =>
+          /\[app-proxy\].*route \/thirdPartyApplication\/\*\*/.test(server.stdout()) &&
+          /\[app-proxy\].*route \/tool-gateway\/\*\*/.test(server.stdout()),
+      )
       // 等一小段时间，确认不会重复输出
       await sleep(300)
       const routeLines = server.stdout()
         .split('\n')
         .map((line) => line.trim())
-        .filter((line) => line.includes('[app-proxy]') && line.includes(' route /thirdPartyApplication'))
+        .filter((line) => line.includes('[app-proxy]') && line.includes(' route /'))
         .map(normalizeLogLine)
       expect(routeLines).toEqual([
         `[app-proxy] route /thirdPartyApplication -> NUXT_AUTH_BASE_URL (${upstreamOrigin})`,
         `[app-proxy] route /thirdPartyApplication/** -> NUXT_AUTH_BASE_URL (${upstreamOrigin})`,
+        `[app-proxy] route /tool-gateway -> NUXT_TOOL_GATEWAY_BASE_URL (${toolGatewayOrigin})`,
+        `[app-proxy] route /tool-gateway/** -> NUXT_TOOL_GATEWAY_BASE_URL (${toolGatewayOrigin})`,
       ])
       const allOutput = `${server.stdout()}\n${server.stderr()}`
       expect(allOutput).not.toContain('__probe')
       // 不输出其它配置项或密钥类内容
-      expect(allOutput).not.toContain('http://127.0.0.1:9')
+      expect(allOutput).not.toContain('NUXT_UPSTREAM_TIMEOUT_MS')
+      expect(allOutput).not.toContain('NUXT_API_KEY_CACHE')
       expect(allOutput).not.toMatch(/authorization|cookie|token/i)
     } finally {
       await server.stop()
@@ -271,6 +280,46 @@ describe('可观测性日志（issue #17，需先 pnpm build，否则跳过）',
       await server.stop()
       stub.closeAllConnections()
       await new Promise<void>((resolve) => stub.close(() => resolve()))
+    }
+  }, 30000)
+
+  it('/tool-gateway 上游连接被拒 → 502：error 日志的 url 为客户端原始路径，upstream 为剥离 /tool-gateway 后的实际地址（issue #23）', async ({ skip }) => {
+    if (!(await builtEntryExists())) {
+      skip()
+      return
+    }
+    const closedPort = await getFreePort()
+    const toolGatewayOrigin = `http://127.0.0.1:${closedPort}`
+    const server = await startBuiltServer({
+      NUXT_TOOL_GATEWAY_BASE_URL: toolGatewayOrigin,
+    })
+    try {
+      const requestPath = '/tool-gateway/test?a=1'
+      const res = await fetch(`${server.baseUrl}${requestPath}`, { method: 'GET' })
+      expect(res.status).toBe(502)
+      expect(res.headers.get('content-type')).toContain('application/json')
+      const body = await res.text()
+      const json = JSON.parse(body) as { error: { code: string; message: string } }
+      expect(json.error.code).toBe('UPSTREAM_UNAVAILABLE')
+      expect(body).not.toContain('127.0.0.1')
+      expect(body).not.toContain(toolGatewayOrigin)
+
+      await waitFor(() => server.stderr().includes('UPSTREAM_UNAVAILABLE'))
+      await sleep(300)
+      const errorLines = server.stderr()
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line.includes('[app-proxy]') && line.includes('upstream error:'))
+      expect(errorLines).toHaveLength(1)
+      const line = errorLines[0]!
+      expect(line).toContain('method=GET')
+      expect(line).toContain(`url=${requestPath}`)
+      expect(line).toContain('code=UPSTREAM_UNAVAILABLE')
+      // 上游完整地址为剥离 /tool-gateway 后的实际请求地址
+      expect(line).toContain(`upstream=${toolGatewayOrigin}/test?a=1`)
+      expect(line).not.toContain(`upstream=${toolGatewayOrigin}/tool-gateway`)
+    } finally {
+      await server.stop()
     }
   }, 30000)
 })

@@ -1,5 +1,5 @@
 /**
- * 转发核心（issue #13 / P1-09）。
+ * 转发核心（issue #13 / P1-09；issue #23 增加可选的前缀剥离）。
  *
  * 按 ADR-0001 的硬约束实现的最小反向代理转发：
  *  - 不整块读取请求体（不用 readBody / readRawBody），把 IncomingMessage 直接流式 pipe 给上游；
@@ -14,7 +14,8 @@
  * 超时口径：只约束「发出请求 → 收到上游响应头」这段等待；响应头到达后不再计时，
  * 因此长连接 SSE 响应不会被 NUXT_UPSTREAM_TIMEOUT_MS 切断。
  *
- * 后续路由（/data/**、/mcp 等）可复用本模块；/thirdPartyApplication/** 是第一个使用方。
+ * 前缀剥离（issue #23）：`/tool-gateway/**` 转发前移除 `/tool-gateway`（由路由表的 stripPrefix 驱动），
+ * `/thirdPartyApplication/**` 不传 stripPrefix，行为与之前完全一致。
  */
 import { request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http'
 import { request as httpsRequest } from 'node:https'
@@ -38,15 +39,36 @@ function joinPaths(basePath: string, requestPath: string): string {
 }
 
 /**
- * 拼接上游 URL：base 的 origin（含 base pathname）+ 请求原始路径 + 原始 query，
- * 不剥掉任何路径前缀（例如 POST /thirdPartyApplication/get?x=1 → {base}/thirdPartyApplication/get?x=1）。
+ * 剥离路径前缀（issue #23）：只在路径边界上剥离一次（rawPath 等于 stripPrefix，
+ * 或以 `stripPrefix/` 开头）。不做解码或重新编码，百分号编码原样保留。
+ *  - 未传 stripPrefix、前缀不匹配 → 原样返回（空路径回退为 '/'）；
+ *  - 剥离后为空（如 /tool-gateway 或 /tool-gateway/）→ '/'；
+ *  - 剥离后以多个斜杠开头（如 /tool-gateway//x）→ 合并为一个 '/'，不产生 `//`。
  */
-export function buildUpstreamUrl(base: URL, requestUrl: string): URL {
+export function stripPathPrefix(rawPath: string, stripPrefix?: string): string {
+  const path = rawPath || '/'
+  if (!stripPrefix) return path
+  const prefix = stripPrefix.replace(/\/+$/, '')
+  if (prefix === '' || !prefix.startsWith('/')) return path
+  if (path === prefix) return '/'
+  if (!path.startsWith(`${prefix}/`)) return path
+  const rest = path.slice(prefix.length).replace(/^\/+/, '/')
+  return rest === '' ? '/' : rest
+}
+
+/**
+ * 拼接上游 URL：base 的 origin（含 base pathname）+ 请求路径（可按 stripPrefix 剥一次前缀）
+ * + 原始 query。不传 stripPrefix 时不剥任何路径前缀
+ * （例如 POST /thirdPartyApplication/get?x=1 → {base}/thirdPartyApplication/get?x=1；
+ *  POST /tool-gateway/test?x=1（stripPrefix=/tool-gateway）→ {base}/test?x=1）。
+ */
+export function buildUpstreamUrl(base: URL, requestUrl: string, stripPrefix?: string): URL {
   const queryIndex = requestUrl.indexOf('?')
   const rawPath = queryIndex === -1 ? requestUrl : requestUrl.slice(0, queryIndex)
   const rawQuery = queryIndex === -1 ? '' : requestUrl.slice(queryIndex + 1)
+  const targetPath = stripPathPrefix(rawPath || '/', stripPrefix)
   const target = new URL(base.toString())
-  target.pathname = joinPaths(base.pathname, rawPath || '/')
+  target.pathname = joinPaths(base.pathname, targetPath)
   target.search = rawQuery === '' ? '' : `?${rawQuery}`
   return target
 }
@@ -67,15 +89,17 @@ export function writeJsonError(res: ServerResponse, statusCode: number, code: st
 }
 
 export interface ForwardOptions {
-  /** 上游基础地址（如 authBaseUrl），拼接时保留请求原路径与 query。 */
+  /** 上游基础地址（如 authBaseUrl / toolGatewayBaseUrl）；拼接时使用上游 base pathname + 请求路径 + query。 */
   baseUrl: URL
   /** 等待上游响应头的超时（毫秒），超时返回 504。 */
   timeoutMs: number
+  /** 转发前从请求路径上剥离的前缀（来自路由表的 stripPrefix，如 /tool-gateway）；不传则不剥。 */
+  stripPrefix?: string
 }
 
 /** 把当前请求转发到 options.baseUrl 对应的上游，响应直接写回 res。 */
 export function forwardToUpstream(req: IncomingMessage, res: ServerResponse, options: ForwardOptions): Promise<void> {
-  const target = buildUpstreamUrl(options.baseUrl, req.url || '/')
+  const target = buildUpstreamUrl(options.baseUrl, req.url || '/', options.stripPrefix)
 
   // 请求头：剥离 hop-by-hop 头，删掉客户端原 Host 并按上游重设
   const headers: HeaderMap = stripHopByHopHeaders(req.headers as HeaderMap)
