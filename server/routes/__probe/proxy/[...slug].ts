@@ -13,6 +13,7 @@ import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { createError, defineEventHandler, getHeader } from 'h3'
 import { stripHopByHopHeaders, type HeaderMap } from '../../../utils/hop-by-hop'
+import { applyCorsHeaders } from '../../../lib/cors'
 
 /** 探针路径前缀；转发时剥掉前缀，把剩余路径拼到上游。 */
 const PROBE_PREFIX = '/__probe/proxy'
@@ -72,7 +73,7 @@ export default defineEventHandler(async (event) => {
     const upstreamReq = sendUpstream(target, { method: req.method, headers })
 
     upstreamReq.on('response', (upstreamRes) => {
-      const responseHeaders = stripHopByHopHeaders(upstreamRes.headers as HeaderMap)
+      const responseHeaders = applyCorsHeaders(stripHopByHopHeaders(upstreamRes.headers as HeaderMap), req.headers)
       const status = upstreamRes.statusCode || 502
       if (upstreamRes.statusMessage) {
         res.writeHead(status, upstreamRes.statusMessage, responseHeaders)
