@@ -29,16 +29,19 @@ afterEach(() => {
 })
 
 describe('代理路由表（server/lib/proxy-routes.ts）', () => {
-  it('包含 /thirdPartyApplication 与 /thirdPartyApplication/**，上游配置项为 authBaseUrl，不含 /__probe/**', () => {
+  it('包含 /thirdPartyApplication 与 /tool-gateway 两组路由，配置项分别为 authBaseUrl / toolGatewayBaseUrl，不含 /__probe/**', () => {
     expect(PROXY_ROUTES.map((route) => route.pattern)).toEqual([
       '/thirdPartyApplication',
       '/thirdPartyApplication/**',
+      '/tool-gateway',
+      '/tool-gateway/**',
     ])
     for (const route of PROXY_ROUTES) {
-      expect(route.configKey).toBe('authBaseUrl')
+      expect(route.configKey).toBe(route.pattern.startsWith('/tool-gateway') ? 'toolGatewayBaseUrl' : 'authBaseUrl')
       expect(route.pattern).not.toContain('__probe')
     }
     expect(envNameForConfigKey('authBaseUrl')).toBe('NUXT_AUTH_BASE_URL')
+    expect(envNameForConfigKey('toolGatewayBaseUrl')).toBe('NUXT_TOOL_GATEWAY_BASE_URL')
   })
 
   it('matchProxyRoute 匹配 /thirdPartyApplication 与子路径，不匹配其它路径', () => {
@@ -90,6 +93,8 @@ describe('可观测性日志格式（server/lib/log.ts）', () => {
     expect(infos).toEqual([
       'route /thirdPartyApplication -> NUXT_AUTH_BASE_URL (https://agent-studio-api.linkfox.vip)',
       'route /thirdPartyApplication/** -> NUXT_AUTH_BASE_URL (https://agent-studio-api.linkfox.vip)',
+      'route /tool-gateway -> NUXT_TOOL_GATEWAY_BASE_URL (https://tool-gateway.linkfox.com)',
+      'route /tool-gateway/** -> NUXT_TOOL_GATEWAY_BASE_URL (https://tool-gateway.linkfox.com)',
     ])
     expect(errors).toEqual([])
   })
@@ -102,9 +107,11 @@ describe('可观测性日志格式（server/lib/log.ts）', () => {
       toolGatewayBaseUrl: new URL('https://tool-gateway.linkfox.com'),
       mcpGatewayBaseUrl: new URL('https://mcp-tool-gateway.linkfox.com'),
     })
-    expect(infoSpy).toHaveBeenCalledTimes(2)
+    expect(infoSpy).toHaveBeenCalledTimes(4)
     expect(infoSpy).toHaveBeenNthCalledWith(1, 'route /thirdPartyApplication -> NUXT_AUTH_BASE_URL (https://agent-studio-api.linkfox.vip)')
     expect(infoSpy).toHaveBeenNthCalledWith(2, 'route /thirdPartyApplication/** -> NUXT_AUTH_BASE_URL (https://agent-studio-api.linkfox.vip)')
+    expect(infoSpy).toHaveBeenNthCalledWith(3, 'route /tool-gateway -> NUXT_TOOL_GATEWAY_BASE_URL (https://tool-gateway.linkfox.com)')
+    expect(infoSpy).toHaveBeenNthCalledWith(4, 'route /tool-gateway/** -> NUXT_TOOL_GATEWAY_BASE_URL (https://tool-gateway.linkfox.com)')
     expect(errorSpy).not.toHaveBeenCalled()
   })
 
@@ -157,6 +164,18 @@ describe('启动日志与真实路由引用同一来源', () => {
     expect(handler).toContain('matchProxyRoute')
     expect(handler).toContain('config[route.configKey]')
     expect(handler).not.toContain('config.authBaseUrl')
+  })
+
+  it('/tool-gateway 路由 handler 同样通过路由表匹配上游并传递 stripPrefix，不写死 configKey 或前缀', async () => {
+    const handler = await read('server/routes/tool-gateway/[...slug].ts')
+    expect(handler).toContain("from '../../lib/proxy-routes'")
+    expect(handler).toContain('matchProxyRoute')
+    expect(handler).toContain('config[route.configKey]')
+    expect(handler).toContain('stripPrefix: route?.stripPrefix')
+    expect(handler).not.toContain('config.toolGatewayBaseUrl')
+    expect(handler).not.toContain("stripPrefix: '/tool-gateway'")
+    const index = await read('server/routes/tool-gateway/index.ts')
+    expect(index).toContain("from './[...slug]'")
   })
 
   it('配置校验插件在启动时调用 logProxyRoutes 输出路由表，并走统一 logger', async () => {
