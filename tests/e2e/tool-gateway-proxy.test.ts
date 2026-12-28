@@ -61,6 +61,16 @@ function upstreamHandler(req: IncomingMessage, res: ServerResponse): void {
   const requestUrl = new URL(req.url || '/', 'http://proxy-upstream')
   const pathname = requestUrl.pathname
 
+  // issue #32：/table-api/** 与 /tool-gateway/** 会先用 Authorization 换取 apiKey
+  if (pathname === '/thirdPartyApplication/apiKey/get' && req.method === 'POST') {
+    req.resume()
+    req.on('end', () => {
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ apiKey: 'upstream-api-key' }))
+    })
+    return
+  }
+
   if (pathname === '/sse') {
     res.writeHead(200, {
       'content-type': 'text/event-stream',
@@ -138,6 +148,11 @@ await setup({
   },
 })
 
+/** issue #32：/table-api/** 与 /tool-gateway/** 需要 Authorization（会向鉴权接口换取 apiKey）。 */
+const AUTH_HEADERS = { authorization: 'Bearer e2e-user-token' }
+/** 假鉴权接口返回的 apiKey，业务上游应收到它（而不是客户端原 token）。 */
+const EXPECTED_UPSTREAM_AUTH = 'upstream-api-key'
+
 afterAll(async () => {
   upstream.closeAllConnections()
   if (upstream.listening) {
@@ -155,7 +170,7 @@ interface EchoJson {
 
 describe('/tool-gateway/** 转发路由（issue #23）', () => {
   it('GET /tool-gateway/test：上游收到的路径为 /test（无 /tool-gateway）', async () => {
-    const res = await fetch(url('/tool-gateway/test'))
+    const res = await fetch(url('/tool-gateway/test'), { headers: AUTH_HEADERS })
     expect(res.status).toBe(200)
     const json = (await res.json()) as EchoJson
     expect(json.method).toBe('GET')
@@ -163,22 +178,22 @@ describe('/tool-gateway/** 转发路由（issue #23）', () => {
   })
 
   it('query 与百分号编码原样透传：/tool-gateway/test?a=1&b=%E4%B8%AD → /test?a=1&b=%E4%B8%AD', async () => {
-    const res = await fetch(url('/tool-gateway/test?a=1&b=%E4%B8%AD'))
+    const res = await fetch(url('/tool-gateway/test?a=1&b=%E4%B8%AD'), { headers: AUTH_HEADERS })
     expect(res.status).toBe(200)
     const json = (await res.json()) as EchoJson
     expect(json.url).toBe('/test?a=1&b=%E4%B8%AD')
   })
 
   it('/tool-gateway 与 /tool-gateway/ 都落到上游 /；/tool-gateway/a/b/c 只剥一次 → /a/b/c', async () => {
-    const bare = await fetch(url('/tool-gateway'))
+    const bare = await fetch(url('/tool-gateway'), { headers: AUTH_HEADERS })
     expect(bare.status).toBe(200)
     expect(((await bare.json()) as EchoJson).url).toBe('/')
 
-    const slash = await fetch(url('/tool-gateway/'))
+    const slash = await fetch(url('/tool-gateway/'), { headers: AUTH_HEADERS })
     expect(slash.status).toBe(200)
     expect(((await slash.json()) as EchoJson).url).toBe('/')
 
-    const deep = await fetch(url('/tool-gateway/a/b/c'))
+    const deep = await fetch(url('/tool-gateway/a/b/c'), { headers: AUTH_HEADERS })
     expect(deep.status).toBe(200)
     expect(((await deep.json()) as EchoJson).url).toBe('/a/b/c')
   })
@@ -189,7 +204,7 @@ describe('/tool-gateway/** 转发路由（issue #23）', () => {
       headers: {
         'content-type': 'application/json',
         accept: 'application/json',
-        authorization: 'Bearer user-token',
+        ...AUTH_HEADERS,
         cookie: 'session=abc',
         'x-custom': 'keep-me',
       },
@@ -202,13 +217,13 @@ describe('/tool-gateway/** 转发路由（issue #23）', () => {
     expect(json.body).toBe(JSON.stringify({ clientId: 'lf_test' }))
     expect(json.headers['content-type']).toBe('application/json')
     expect(json.headers.accept).toBe('application/json')
-    expect(json.headers.authorization).toBe('Bearer user-token')
+    expect(json.headers.authorization).toBe(EXPECTED_UPSTREAM_AUTH)
     expect(json.headers.cookie).toBe('session=abc')
     expect(json.headers['x-custom']).toBe('keep-me')
     expect(json.headers.host).toBe(upstreamHost)
 
     for (const method of ['GET', 'PUT', 'PATCH', 'DELETE']) {
-      const res2 = await fetch(url('/tool-gateway/test?q=%E4%B8%AD&x=1'), { method })
+      const res2 = await fetch(url('/tool-gateway/test?q=%E4%B8%AD&x=1'), { method, headers: AUTH_HEADERS })
       expect(res2.status, `method=${method}`).toBe(200)
       const json2 = (await res2.json()) as EchoJson
       expect(json2.method).toBe(method)
@@ -217,13 +232,13 @@ describe('/tool-gateway/** 转发路由（issue #23）', () => {
   })
 
   it('上游 4xx/5xx 的状态码、响应头、响应体原样回传', async () => {
-    const notFound = await fetch(url('/tool-gateway/status-404'))
+    const notFound = await fetch(url('/tool-gateway/status-404'), { headers: AUTH_HEADERS })
     expect(notFound.status).toBe(404)
     expect(notFound.headers.get('x-upstream-status')).toBe('404')
     expect(notFound.headers.get('content-type')).toContain('application/json')
     expect(await notFound.json()).toEqual({ error: 'not found' })
 
-    const failed = await fetch(url('/tool-gateway/status-500'))
+    const failed = await fetch(url('/tool-gateway/status-500'), { headers: AUTH_HEADERS })
     expect(failed.status).toBe(500)
     expect(failed.headers.get('content-type')).toContain('text/plain')
     expect(await failed.text()).toBe('upstream boom')
@@ -245,7 +260,7 @@ describe('/tool-gateway/** 转发路由（issue #23）', () => {
 
     const res = await fetch(url('/tool-gateway/echo'), {
       method: 'POST',
-      headers: { 'content-type': 'text/plain' },
+      headers: { 'content-type': 'text/plain', ...AUTH_HEADERS },
       body,
       duplex: 'half',
     } as RequestInit & { duplex: 'half' })
@@ -262,7 +277,7 @@ describe('/tool-gateway/** 转发路由（issue #23）', () => {
 
   it('SSE 响应流式回传：首事件在流结束前到达，未被压缩，也不会被响应头超时切断', async () => {
     const res = await fetch(url('/tool-gateway/sse'), {
-      headers: { accept: 'text/event-stream' },
+      headers: { accept: 'text/event-stream', ...AUTH_HEADERS },
     })
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toContain('text/event-stream')
@@ -297,7 +312,7 @@ describe('/tool-gateway/** 转发路由（issue #23）', () => {
         'content-type': 'application/json',
         accept: 'application/json',
         cookie: 'session=proxy',
-        authorization: 'Bearer proxy-token',
+        ...AUTH_HEADERS,
         'x-custom': 'keep-me',
         // 以下都是 hop-by-hop，不应出现在发往上游的请求里
         connection: 'keep-alive, x-client-hop',
@@ -329,14 +344,14 @@ describe('/tool-gateway/** 转发路由（issue #23）', () => {
     expect(forwarded['content-type']).toBe('application/json')
     expect(forwarded.accept).toBe('application/json')
     expect(forwarded.cookie).toBe('session=proxy')
-    expect(forwarded.authorization).toBe('Bearer proxy-token')
+    expect(forwarded.authorization).toBe(EXPECTED_UPSTREAM_AUTH)
     expect(forwarded['x-custom']).toBe('keep-me')
     expect(forwarded.host).toBe(upstreamHost)
   })
 
   it('上游响应头超时 → 504，统一 JSON 错误体且不泄露上游地址', async () => {
     const startedAt = Date.now()
-    const res = await fetch(url('/tool-gateway/slow'))
+    const res = await fetch(url('/tool-gateway/slow'), { headers: AUTH_HEADERS })
     const elapsed = Date.now() - startedAt
     expect(res.status).toBe(504)
     expect(res.headers.get('content-type')).toContain('application/json')
@@ -350,7 +365,7 @@ describe('/tool-gateway/** 转发路由（issue #23）', () => {
   })
 
   it('上游连接失败（连接被重置）→ 502，统一 JSON 错误体且不泄露上游地址', async () => {
-    const res = await fetch(url('/tool-gateway/reset'))
+    const res = await fetch(url('/tool-gateway/reset'), { headers: AUTH_HEADERS })
     expect(res.status).toBe(502)
     expect(res.headers.get('content-type')).toContain('application/json')
     const text = await res.text()

@@ -293,12 +293,28 @@ describe('可观测性日志（issue #17，需先 pnpm build，否则跳过）',
     }
     const closedPort = await getFreePort()
     const toolGatewayOrigin = `http://127.0.0.1:${closedPort}`
+    // issue #32：该路由需要 Authorization，先用本地 stub 鉴权服务换取 apiKey（不访问外网）
+    const authStub: Server = createHttpServer((req, res) => {
+      if (req.method === 'POST' && (req.url || '').startsWith('/thirdPartyApplication/apiKey/get')) {
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+        res.end(JSON.stringify({ apiKey: 'observability-api-key' }))
+        return
+      }
+      res.writeHead(404, { 'content-type': 'application/json; charset=utf-8' })
+      res.end('{}')
+    })
+    await new Promise<void>((resolve) => authStub.listen(0, '127.0.0.1', () => resolve()))
+    const authStubOrigin = `http://127.0.0.1:${(authStub.address() as AddressInfo).port}`
     const server = await startBuiltServer({
+      NUXT_AUTH_BASE_URL: authStubOrigin,
       NUXT_TOOL_GATEWAY_BASE_URL: toolGatewayOrigin,
     })
     try {
       const requestPath = '/tool-gateway/test?a=1'
-      const res = await fetch(`${server.baseUrl}${requestPath}`, { method: 'GET' })
+      const res = await fetch(`${server.baseUrl}${requestPath}`, {
+        method: 'GET',
+        headers: { authorization: 'Bearer observability-token' },
+      })
       expect(res.status).toBe(502)
       expect(res.headers.get('content-type')).toContain('application/json')
       const body = await res.text()
@@ -321,8 +337,13 @@ describe('可观测性日志（issue #17，需先 pnpm build，否则跳过）',
       // 上游完整地址为剥离 /tool-gateway 后的实际请求地址
       expect(line).toContain(`upstream=${toolGatewayOrigin}/test?a=1`)
       expect(line).not.toContain(`upstream=${toolGatewayOrigin}/tool-gateway`)
+      // 不输出 Authorization / apiKey
+      expect(line).not.toContain('observability-token')
+      expect(line).not.toContain('observability-api-key')
     } finally {
       await server.stop()
+      authStub.closeAllConnections()
+      await new Promise<void>((resolve) => authStub.close(() => resolve()))
     }
   }, 30000)
 
@@ -333,12 +354,28 @@ describe('可观测性日志（issue #17，需先 pnpm build，否则跳过）',
     }
     const closedPort = await getFreePort()
     const tableApiOrigin = `http://127.0.0.1:${closedPort}`
+    // issue #32：该路由需要 Authorization，先用本地 stub 鉴权服务换取 apiKey（不访问外网）
+    const authStub: Server = createHttpServer((req, res) => {
+      if (req.method === 'POST' && (req.url || '').startsWith('/thirdPartyApplication/apiKey/get')) {
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+        res.end(JSON.stringify({ apiKey: 'observability-api-key' }))
+        return
+      }
+      res.writeHead(404, { 'content-type': 'application/json; charset=utf-8' })
+      res.end('{}')
+    })
+    await new Promise<void>((resolve) => authStub.listen(0, '127.0.0.1', () => resolve()))
+    const authStubOrigin = `http://127.0.0.1:${(authStub.address() as AddressInfo).port}`
     const server = await startBuiltServer({
+      NUXT_AUTH_BASE_URL: authStubOrigin,
       NUXT_TABLE_API_BASE_URL: tableApiOrigin,
     })
     try {
       const requestPath = '/table-api/api/admin/setting/public?a=1'
-      const res = await fetch(`${server.baseUrl}${requestPath}`, { method: 'GET' })
+      const res = await fetch(`${server.baseUrl}${requestPath}`, {
+        method: 'GET',
+        headers: { authorization: 'Bearer observability-token' },
+      })
       expect(res.status).toBe(502)
       expect(res.headers.get('content-type')).toContain('application/json')
       const body = await res.text()
@@ -361,8 +398,13 @@ describe('可观测性日志（issue #17，需先 pnpm build，否则跳过）',
       // 上游完整地址为剥离 /table-api 后的实际请求地址
       expect(line).toContain(`upstream=${tableApiOrigin}/api/admin/setting/public?a=1`)
       expect(line).not.toContain(`upstream=${tableApiOrigin}/table-api`)
+      // 不输出 Authorization / apiKey
+      expect(line).not.toContain('observability-token')
+      expect(line).not.toContain('observability-api-key')
     } finally {
       await server.stop()
+      authStub.closeAllConnections()
+      await new Promise<void>((resolve) => authStub.close(() => resolve()))
     }
   }, 30000)
 })
