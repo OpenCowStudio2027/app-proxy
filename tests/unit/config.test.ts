@@ -235,15 +235,17 @@ describe('配置层文件与文档（验收标准 1 / 3 / 4）', () => {
   })
 })
 
-describe('Table API 上游配置（issue #25）', () => {
-  it('代理路由表的 UpstreamConfigKey 包含 tableApiBaseUrl，但不新增 table-api 代理路由', async () => {
+describe('Table API 上游配置（issue #25；issue #30 起新增 /table-api 路由）', () => {
+  it('代理路由表的 UpstreamConfigKey 包含 tableApiBaseUrl，并已有 /table-api 与 /table-api/** 两条路由（stripPrefix 为 /table-api）', async () => {
     const source = await read('server/lib/proxy-routes.ts')
     expect(source).toMatch(/export type UpstreamConfigKey = [^\n]*'tableApiBaseUrl'/)
     const { PROXY_ROUTES } = await import('../../server/lib/proxy-routes')
-    expect(PROXY_ROUTES.some((route) => (route.configKey as string) === 'tableApiBaseUrl')).toBe(false)
-    expect(PROXY_ROUTES.some((route) => route.pattern.includes('table-api'))).toBe(false)
+    const tableRoutes = PROXY_ROUTES.filter((route) => (route.configKey as string) === 'tableApiBaseUrl')
+    expect(tableRoutes.map((route) => route.pattern)).toEqual(['/table-api', '/table-api/**'])
+    for (const route of tableRoutes) {
+      expect(route.stripPrefix).toBe('/table-api')
+    }
     expect(PROXY_ROUTES.length).toBeGreaterThan(0)
-    expect(PROXY_ROUTES.every((route) => !route.pattern.includes('table'))).toBe(true)
   })
 
   it('CONFIG_ENV_NAMES 映射 tableApiBaseUrl -> NUXT_TABLE_API_BASE_URL', () => {

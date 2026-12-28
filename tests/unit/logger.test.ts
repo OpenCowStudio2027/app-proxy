@@ -34,6 +34,8 @@ describe('统一 logger（vi.mock consola）', () => {
       'route /thirdPartyApplication/** -> NUXT_AUTH_BASE_URL (https://agent-studio-api.linkfox.vip)',
       'route /tool-gateway -> NUXT_TOOL_GATEWAY_BASE_URL (https://tool-gateway.linkfox.com)',
       'route /tool-gateway/** -> NUXT_TOOL_GATEWAY_BASE_URL (https://tool-gateway.linkfox.com)',
+      'route /table-api -> NUXT_TABLE_API_BASE_URL (https://table-api.linkfox.com)',
+      'route /table-api/** -> NUXT_TABLE_API_BASE_URL (https://table-api.linkfox.com)',
     ])
 
     logUpstreamError({

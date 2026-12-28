@@ -132,7 +132,7 @@ describe('可观测性日志（issue #17，需先 pnpm build，否则跳过）',
     }
   }
 
-  it('启动时 stdout 输出路由表（含 /thirdPartyApplication 与 /tool-gateway）：每行带 [app-proxy]，含路径模式、环境变量名、上游 origin；每个路由仅一次，不列 __probe', async ({ skip }) => {
+  it('启动时 stdout 输出路由表（含 /thirdPartyApplication、/tool-gateway 与 /table-api）：每行带 [app-proxy]，含路径模式、环境变量名、上游 origin；每个路由仅一次，不列 __probe', async ({ skip }) => {
     if (!(await builtEntryExists())) {
       skip()
       return
@@ -149,7 +149,8 @@ describe('可观测性日志（issue #17，需先 pnpm build，否则跳过）',
       await waitFor(
         () =>
           /\[app-proxy\].*route \/thirdPartyApplication\/\*\*/.test(server.stdout()) &&
-          /\[app-proxy\].*route \/tool-gateway\/\*\*/.test(server.stdout()),
+          /\[app-proxy\].*route \/tool-gateway\/\*\*/.test(server.stdout()) &&
+          /\[app-proxy\].*route \/table-api\/\*\*/.test(server.stdout()),
       )
       // 等一小段时间，确认不会重复输出
       await sleep(300)
@@ -163,6 +164,8 @@ describe('可观测性日志（issue #17，需先 pnpm build，否则跳过）',
         `[app-proxy] route /thirdPartyApplication/** -> NUXT_AUTH_BASE_URL (${upstreamOrigin})`,
         `[app-proxy] route /tool-gateway -> NUXT_TOOL_GATEWAY_BASE_URL (${toolGatewayOrigin})`,
         `[app-proxy] route /tool-gateway/** -> NUXT_TOOL_GATEWAY_BASE_URL (${toolGatewayOrigin})`,
+        `[app-proxy] route /table-api -> NUXT_TABLE_API_BASE_URL (https://table-api.linkfox.com)`,
+        `[app-proxy] route /table-api/** -> NUXT_TABLE_API_BASE_URL (https://table-api.linkfox.com)`,
       ])
       const allOutput = `${server.stdout()}\n${server.stderr()}`
       expect(allOutput).not.toContain('__probe')
@@ -318,6 +321,46 @@ describe('可观测性日志（issue #17，需先 pnpm build，否则跳过）',
       // 上游完整地址为剥离 /tool-gateway 后的实际请求地址
       expect(line).toContain(`upstream=${toolGatewayOrigin}/test?a=1`)
       expect(line).not.toContain(`upstream=${toolGatewayOrigin}/tool-gateway`)
+    } finally {
+      await server.stop()
+    }
+  }, 30000)
+
+  it('/table-api 上游连接被拒 → 502：error 日志的 url 为客户端原始路径，upstream 为剥离 /table-api 后的实际地址（issue #30）', async ({ skip }) => {
+    if (!(await builtEntryExists())) {
+      skip()
+      return
+    }
+    const closedPort = await getFreePort()
+    const tableApiOrigin = `http://127.0.0.1:${closedPort}`
+    const server = await startBuiltServer({
+      NUXT_TABLE_API_BASE_URL: tableApiOrigin,
+    })
+    try {
+      const requestPath = '/table-api/api/admin/setting/public?a=1'
+      const res = await fetch(`${server.baseUrl}${requestPath}`, { method: 'GET' })
+      expect(res.status).toBe(502)
+      expect(res.headers.get('content-type')).toContain('application/json')
+      const body = await res.text()
+      const json = JSON.parse(body) as { error: { code: string; message: string } }
+      expect(json.error.code).toBe('UPSTREAM_UNAVAILABLE')
+      expect(body).not.toContain('127.0.0.1')
+      expect(body).not.toContain(tableApiOrigin)
+
+      await waitFor(() => server.stderr().includes('UPSTREAM_UNAVAILABLE'))
+      await sleep(300)
+      const errorLines = server.stderr()
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line.includes('[app-proxy]') && line.includes('upstream error:'))
+      expect(errorLines).toHaveLength(1)
+      const line = errorLines[0]!
+      expect(line).toContain('method=GET')
+      expect(line).toContain(`url=${requestPath}`)
+      expect(line).toContain('code=UPSTREAM_UNAVAILABLE')
+      // 上游完整地址为剥离 /table-api 后的实际请求地址
+      expect(line).toContain(`upstream=${tableApiOrigin}/api/admin/setting/public?a=1`)
+      expect(line).not.toContain(`upstream=${tableApiOrigin}/table-api`)
     } finally {
       await server.stop()
     }
