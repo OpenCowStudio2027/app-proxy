@@ -10,6 +10,7 @@ import {
   DEFAULT_API_KEY_CACHE_TTL_MS,
   DEFAULT_AUTH_BASE_URL,
   DEFAULT_MCP_GATEWAY_BASE_URL,
+  DEFAULT_TABLE_API_BASE_URL,
   DEFAULT_TOOL_GATEWAY_BASE_URL,
   DEFAULT_UPSTREAM_TIMEOUT_MS,
   isAllowedHost,
@@ -25,15 +26,18 @@ const CUSTOM = {
 }
 
 describe('服务端配置层：默认值与类型转换', () => {
-  it('不提供任何配置时，三个上游地址、数值与 Host 规则使用默认值', () => {
+  it('不提供任何配置时，各上游地址、数值与 Host 规则使用默认值', () => {
     const config = loadServerConfig({})
     expect(DEFAULT_AUTH_BASE_URL).toBe('https://agent-studio-api.linkfox.vip')
     expect(DEFAULT_TOOL_GATEWAY_BASE_URL).toBe('https://tool-gateway.linkfox.com')
     expect(DEFAULT_MCP_GATEWAY_BASE_URL).toBe('https://mcp-tool-gateway.linkfox.com')
+    expect(DEFAULT_TABLE_API_BASE_URL).toBe('https://table-api.linkfox.com')
     expect(config.authBaseUrl.toString()).toBe('https://agent-studio-api.linkfox.vip/')
     expect(config.toolGatewayBaseUrl.toString()).toBe('https://tool-gateway.linkfox.com/')
     expect(config.mcpGatewayBaseUrl).toBeInstanceOf(URL)
     expect(config.mcpGatewayBaseUrl.toString()).toBe('https://mcp-tool-gateway.linkfox.com/')
+    expect(config.tableApiBaseUrl).toBeInstanceOf(URL)
+    expect(config.tableApiBaseUrl.toString()).toBe('https://table-api.linkfox.com/')
     expect(config.upstreamTimeoutMs).toBe(DEFAULT_UPSTREAM_TIMEOUT_MS)
     expect(config.upstreamTimeoutMs).toBe(30000)
     expect(config.apiKeyCacheTtlMs).toBe(DEFAULT_API_KEY_CACHE_TTL_MS)
@@ -47,16 +51,34 @@ describe('服务端配置层：默认值与类型转换', () => {
     }
   })
 
-  it('三个上游地址为空白（空字符串 / 纯空白 / null / undefined）时回退默认值，不再报缺失', () => {
+  it('各上游地址为空白（空字符串 / 纯空白 / null / undefined）时回退默认值，不再报缺失', () => {
     const config = loadServerConfig({
       authBaseUrl: '',
       toolGatewayBaseUrl: '   ',
       mcpGatewayBaseUrl: null,
+      tableApiBaseUrl: '  ',
     })
     expect(config.authBaseUrl.toString()).toBe('https://agent-studio-api.linkfox.vip/')
     expect(config.toolGatewayBaseUrl.toString()).toBe('https://tool-gateway.linkfox.com/')
     expect(config.mcpGatewayBaseUrl.toString()).toBe('https://mcp-tool-gateway.linkfox.com/')
     expect(config.mcpGatewayBaseUrl).not.toBeNull()
+    expect(config.tableApiBaseUrl.toString()).toBe('https://table-api.linkfox.com/')
+  })
+
+  it('tableApiBaseUrl 未提供 / 空串 / undefined 时均回退默认值 https://table-api.linkfox.com', () => {
+    expect(loadServerConfig({}).tableApiBaseUrl.toString()).toBe('https://table-api.linkfox.com/')
+    expect(loadServerConfig({ tableApiBaseUrl: '' }).tableApiBaseUrl.toString()).toBe('https://table-api.linkfox.com/')
+    expect(loadServerConfig({ tableApiBaseUrl: undefined }).tableApiBaseUrl.toString()).toBe('https://table-api.linkfox.com/')
+  })
+
+  it('tableApiBaseUrl 配置值覆盖生效（如 NUXT_TABLE_API_BASE_URL=https://table.example.com）', () => {
+    const config = loadServerConfig({ tableApiBaseUrl: 'https://table.example.com' })
+    expect(config.tableApiBaseUrl).toBeInstanceOf(URL)
+    expect(config.tableApiBaseUrl.toString()).toBe('https://table.example.com/')
+    // 仅覆盖 tableApiBaseUrl 时，其余上游仍用默认值
+    expect(config.authBaseUrl.toString()).toBe('https://agent-studio-api.linkfox.vip/')
+    expect(config.toolGatewayBaseUrl.toString()).toBe('https://tool-gateway.linkfox.com/')
+    expect(config.mcpGatewayBaseUrl.toString()).toBe('https://mcp-tool-gateway.linkfox.com/')
   })
 
   it('环境变量字符串值可被转换为数值、URL 与正则数组（JSON 数组形式）', () => {
@@ -64,6 +86,7 @@ describe('服务端配置层：默认值与类型转换', () => {
       authBaseUrl: 'https://auth.example.com',
       toolGatewayBaseUrl: 'https://tools.example.com',
       mcpGatewayBaseUrl: 'https://mcp.example.com',
+      tableApiBaseUrl: 'https://table.example.com',
       upstreamTimeoutMs: '15000',
       apiKeyCacheTtlMs: '45000',
       apiKeyCacheMaxEntries: '50',
@@ -72,17 +95,19 @@ describe('服务端配置层：默认值与类型转换', () => {
     expect(config.authBaseUrl.host).toBe('auth.example.com')
     expect(config.toolGatewayBaseUrl.host).toBe('tools.example.com')
     expect(config.mcpGatewayBaseUrl.host).toBe('mcp.example.com')
+    expect(config.tableApiBaseUrl.host).toBe('table.example.com')
     expect(config.upstreamTimeoutMs).toBe(15000)
     expect(config.apiKeyCacheTtlMs).toBe(45000)
     expect(config.apiKeyCacheMaxEntries).toBe(50)
     expect(config.allowedHostPatterns.map((p) => p.source)).toEqual(['^proxy\\.example\\.com$', '^other\\.example\\.com$'])
   })
 
-  it('仅部分环境变量覆盖：只设 authBaseUrl 时，tool/mcp 仍用默认值', () => {
+  it('仅部分环境变量覆盖：只设 authBaseUrl 时，tool/mcp/table 仍用默认值', () => {
     const config = loadServerConfig({ authBaseUrl: 'https://auth.example.com' })
     expect(config.authBaseUrl.toString()).toBe('https://auth.example.com/')
     expect(config.toolGatewayBaseUrl.toString()).toBe('https://tool-gateway.linkfox.com/')
     expect(config.mcpGatewayBaseUrl.toString()).toBe('https://mcp-tool-gateway.linkfox.com/')
+    expect(config.tableApiBaseUrl.toString()).toBe('https://table-api.linkfox.com/')
   })
 
   it('allowedHostPatterns 支持逗号分隔字符串与字符串数组', () => {
@@ -104,6 +129,9 @@ describe('服务端配置层：校验与中文错误信息', () => {
     expect(() => loadServerConfig({ ...CUSTOM, toolGatewayBaseUrl: 'ftp://example.com' })).toThrowError(/NUXT_TOOL_GATEWAY_BASE_URL/)
     expect(() => loadServerConfig({ ...CUSTOM, mcpGatewayBaseUrl: 'not-a-url' })).toThrowError(/NUXT_MCP_GATEWAY_BASE_URL/)
     expect(() => loadServerConfig({ ...CUSTOM, mcpGatewayBaseUrl: 'ftp://example.com' })).toThrowError(/NUXT_MCP_GATEWAY_BASE_URL/)
+    expect(() => loadServerConfig({ ...CUSTOM, tableApiBaseUrl: 'not-a-url' })).toThrowError(ConfigValidationError)
+    expect(() => loadServerConfig({ ...CUSTOM, tableApiBaseUrl: 'not-a-url' })).toThrowError(/NUXT_TABLE_API_BASE_URL/)
+    expect(() => loadServerConfig({ ...CUSTOM, tableApiBaseUrl: 'ftp://example.com' })).toThrowError(/NUXT_TABLE_API_BASE_URL/)
   })
 
   it('超时/TTL/容量为非正数或非法数字时，错误信息包含环境变量名', () => {
@@ -140,7 +168,7 @@ describe('allowedHostPatterns 默认值的 Host 匹配', () => {
 })
 
 describe('配置层文件与文档（验收标准 1 / 3 / 4）', () => {
-  it('nuxt.config.ts 的 runtimeConfig 仅服务端且包含七个配置项，上游地址引用默认值常量', async () => {
+  it('nuxt.config.ts 的 runtimeConfig 仅服务端且包含八个配置项，上游地址引用默认值常量', async () => {
     const nuxtConfig = await read('nuxt.config.ts')
     expect(nuxtConfig).toMatch(/runtimeConfig:\s*\{/)
     expect(nuxtConfig).not.toMatch(/public:\s*\{/)
@@ -150,9 +178,11 @@ describe('配置层文件与文档（验收标准 1 / 3 / 4）', () => {
     expect(nuxtConfig).toMatch(/authBaseUrl:\s*DEFAULT_AUTH_BASE_URL/)
     expect(nuxtConfig).toMatch(/toolGatewayBaseUrl:\s*DEFAULT_TOOL_GATEWAY_BASE_URL/)
     expect(nuxtConfig).toMatch(/mcpGatewayBaseUrl:\s*DEFAULT_MCP_GATEWAY_BASE_URL/)
+    expect(nuxtConfig).toMatch(/tableApiBaseUrl:\s*DEFAULT_TABLE_API_BASE_URL/)
     expect(nuxtConfig).not.toContain('agent-studio-api.linkfox.vip')
     expect(nuxtConfig).not.toContain('tool-gateway.linkfox.com')
     expect(nuxtConfig).not.toContain('mcp-tool-gateway.linkfox.com')
+    expect(nuxtConfig).not.toContain('table-api.linkfox.com')
   })
 
   it('.env.example 列出全部环境变量且不含真实密钥，上游地址写明默认值与留空即用默认值', async () => {
@@ -168,6 +198,10 @@ describe('配置层文件与文档（验收标准 1 / 3 / 4）', () => {
     expect(example).toContain(`https://${'agent-studio-api.linkfox.vip'}`)
     expect(example).toContain('https://tool-gateway.linkfox.com')
     expect(example).toContain('https://mcp-tool-gateway.linkfox.com')
+    expect(example).toContain('https://table-api.linkfox.com')
+    expect(example).toContain('NUXT_TABLE_API_BASE_URL')
+    expect(example).toContain('各上游地址均有默认值')
+    expect(example).not.toContain('三个上游地址')
     const gitignore = await read('.gitignore')
     expect(gitignore).toMatch(/^\.env$/m)
     expect(gitignore).toMatch(/^!\.env\.example$/m)
@@ -182,9 +216,9 @@ describe('配置层文件与文档（验收标准 1 / 3 / 4）', () => {
     for (const envName of Object.values(CONFIG_ENV_NAMES)) {
       expect(readme, `README 环境变量表应包含 ${envName}`).toContain(envName)
     }
-    // 三个上游地址有默认值，表格中不再标为必填
+    // 各上游地址有默认值，表格中不再标为必填
     const rows = readme.split('\n').filter((line) => line.startsWith('| `NUXT_'))
-    for (const envName of ['NUXT_AUTH_BASE_URL', 'NUXT_TOOL_GATEWAY_BASE_URL', 'NUXT_MCP_GATEWAY_BASE_URL']) {
+    for (const envName of ['NUXT_AUTH_BASE_URL', 'NUXT_TOOL_GATEWAY_BASE_URL', 'NUXT_MCP_GATEWAY_BASE_URL', 'NUXT_TABLE_API_BASE_URL']) {
       const row = rows.find((line) => line.includes(envName))
       expect(row, `README 应包含 ${envName} 行`).toBeTruthy()
       expect(row).not.toContain('| 必填 |')
@@ -193,6 +227,27 @@ describe('配置层文件与文档（验收标准 1 / 3 / 4）', () => {
     expect(readme).toContain('https://agent-studio-api.linkfox.vip')
     expect(readme).toContain('https://tool-gateway.linkfox.com')
     expect(readme).toContain('https://mcp-tool-gateway.linkfox.com')
+    expect(readme).toContain('https://table-api.linkfox.com')
+    expect(readme).toContain('runtimeConfig.tableApiBaseUrl')
+    expect(readme).toContain('各上游地址')
+    expect(readme).not.toContain('三个上游地址')
     expect(readme).not.toContain('填入 `NUXT_AUTH_BASE_URL`、`NUXT_TOOL_GATEWAY_BASE_URL`')
+  })
+})
+
+describe('Table API 上游配置（issue #25）', () => {
+  it('代理路由表的 UpstreamConfigKey 包含 tableApiBaseUrl，但不新增 table-api 代理路由', async () => {
+    const source = await read('server/lib/proxy-routes.ts')
+    expect(source).toMatch(/export type UpstreamConfigKey = [^\n]*'tableApiBaseUrl'/)
+    const { PROXY_ROUTES } = await import('../../server/lib/proxy-routes')
+    expect(PROXY_ROUTES.map((route) => route.pattern)).toEqual([
+      '/thirdPartyApplication',
+      '/thirdPartyApplication/**',
+    ])
+    expect(PROXY_ROUTES.some((route) => (route.configKey as string) === 'tableApiBaseUrl')).toBe(false)
+  })
+
+  it('CONFIG_ENV_NAMES 映射 tableApiBaseUrl -> NUXT_TABLE_API_BASE_URL', () => {
+    expect(CONFIG_ENV_NAMES.tableApiBaseUrl).toBe('NUXT_TABLE_API_BASE_URL')
   })
 })

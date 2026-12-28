@@ -87,6 +87,7 @@ describe('可观测性日志格式（server/lib/log.ts）', () => {
         authBaseUrl: new URL('https://agent-studio-api.linkfox.vip'),
         toolGatewayBaseUrl: new URL('https://tool-gateway.linkfox.com'),
         mcpGatewayBaseUrl: new URL('https://mcp-tool-gateway.linkfox.com'),
+        tableApiBaseUrl: new URL('https://table-api.linkfox.com'),
       },
       { info: (message) => infos.push(message), error: (message) => errors.push(message) },
     )
@@ -106,6 +107,7 @@ describe('可观测性日志格式（server/lib/log.ts）', () => {
       authBaseUrl: new URL('https://agent-studio-api.linkfox.vip'),
       toolGatewayBaseUrl: new URL('https://tool-gateway.linkfox.com'),
       mcpGatewayBaseUrl: new URL('https://mcp-tool-gateway.linkfox.com'),
+      tableApiBaseUrl: new URL('https://table-api.linkfox.com'),
     })
     expect(infoSpy).toHaveBeenCalledTimes(4)
     expect(infoSpy).toHaveBeenNthCalledWith(1, 'route /thirdPartyApplication -> NUXT_AUTH_BASE_URL (https://agent-studio-api.linkfox.vip)')
