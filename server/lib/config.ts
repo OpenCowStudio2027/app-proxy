@@ -1,10 +1,10 @@
 /**
- * 服务端配置读取与校验（issue #6 / P1-04）。
+ * 服务端配置读取与校验（issue #6 / P1-04；issue #21 为三个上游地址增加默认值）。
  *
  * 配置值来自 Nuxt runtimeConfig（仅服务端，不放进 public），
  * 可通过 NUXT_* 环境变量覆盖（见 .env.example 与 README「环境变量」）。
  * 本模块负责把原始值转换为正确类型（URL、数值、正则数组），
- * 并在缺失必填项或值非法时抛出带环境变量名的中文错误。
+ * 上游地址为空时回退默认值；值非法时抛出带环境变量名的中文错误。
  */
 
 export const CONFIG_ENV_NAMES = {
@@ -19,6 +19,9 @@ export const CONFIG_ENV_NAMES = {
 
 export type ConfigKey = keyof typeof CONFIG_ENV_NAMES
 
+export const DEFAULT_AUTH_BASE_URL = 'https://agent-studio-api.linkfox.vip'
+export const DEFAULT_TOOL_GATEWAY_BASE_URL = 'https://tool-gateway.linkfox.com'
+export const DEFAULT_MCP_GATEWAY_BASE_URL = 'https://mcp-tool-gateway.linkfox.com'
 export const DEFAULT_UPSTREAM_TIMEOUT_MS = 30000
 export const DEFAULT_API_KEY_CACHE_TTL_MS = 60000
 export const DEFAULT_API_KEY_CACHE_MAX_ENTRIES = 1000
@@ -42,7 +45,7 @@ export class ConfigValidationError extends Error {
 export interface ServerConfig {
   authBaseUrl: URL
   toolGatewayBaseUrl: URL
-  mcpGatewayBaseUrl: URL | null
+  mcpGatewayBaseUrl: URL
   upstreamTimeoutMs: number
   apiKeyCacheTtlMs: number
   apiKeyCacheMaxEntries: number
@@ -63,9 +66,21 @@ function isBlank(value: unknown): boolean {
   return value === undefined || value === null || (typeof value === 'string' && value.trim() === '')
 }
 
-/** 解析 http/https URL；必填项为空视为缺失，可选项为空返回 null。 */
-export function parseHttpUrl(key: ConfigKey, raw: unknown, options: { required: boolean }): URL | null {
+/**
+ * 解析 http/https URL：
+ *  - 空白（未提供、null、空字符串/纯空白）：有 defaultValue 时返回默认值 URL；
+ *    否则 required 视为缺失报错，非必填返回 null；
+ *  - 非空白但不是合法 http/https URL 时抛出 ConfigValidationError（含环境变量名）。
+ */
+export function parseHttpUrl(
+  key: ConfigKey,
+  raw: unknown,
+  options: { defaultValue?: URL | string; required?: boolean } = {},
+): URL | null {
   if (isBlank(raw)) {
+    if (options.defaultValue !== undefined) {
+      return options.defaultValue instanceof URL ? options.defaultValue : new URL(options.defaultValue)
+    }
     if (options.required) {
       fail(`缺少必填配置：请通过${ref(key)} 提供 http/https 的 URL`)
     }
@@ -166,9 +181,15 @@ export function parseAllowedHostPatterns(raw: unknown): RegExp[] {
 /** 读取 runtimeConfig 原始值并完成类型转换与校验，得到完整服务端配置。 */
 export function loadServerConfig(input: ServerConfigInput): ServerConfig {
   return {
-    authBaseUrl: parseHttpUrl('authBaseUrl', input.authBaseUrl, { required: true })!,
-    toolGatewayBaseUrl: parseHttpUrl('toolGatewayBaseUrl', input.toolGatewayBaseUrl, { required: true })!,
-    mcpGatewayBaseUrl: parseHttpUrl('mcpGatewayBaseUrl', input.mcpGatewayBaseUrl, { required: false }),
+    authBaseUrl: parseHttpUrl('authBaseUrl', input.authBaseUrl, {
+      defaultValue: DEFAULT_AUTH_BASE_URL,
+    })!,
+    toolGatewayBaseUrl: parseHttpUrl('toolGatewayBaseUrl', input.toolGatewayBaseUrl, {
+      defaultValue: DEFAULT_TOOL_GATEWAY_BASE_URL,
+    })!,
+    mcpGatewayBaseUrl: parseHttpUrl('mcpGatewayBaseUrl', input.mcpGatewayBaseUrl, {
+      defaultValue: DEFAULT_MCP_GATEWAY_BASE_URL,
+    })!,
     upstreamTimeoutMs: parsePositiveNumber('upstreamTimeoutMs', input.upstreamTimeoutMs, DEFAULT_UPSTREAM_TIMEOUT_MS),
     apiKeyCacheTtlMs: parsePositiveNumber('apiKeyCacheTtlMs', input.apiKeyCacheTtlMs, DEFAULT_API_KEY_CACHE_TTL_MS),
     apiKeyCacheMaxEntries: parsePositiveNumber(

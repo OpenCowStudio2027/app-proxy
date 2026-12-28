@@ -77,7 +77,7 @@ describe('可观测性日志（issue #17，需先 pnpm build，否则跳过）',
     // vitest 注入的 TEST=true 会让 consola 进入测试模式（只输出 error）；这里验证的是生产启动日志，删掉它以模拟生产环境。
     delete env.TEST
     const port = await getFreePort()
-    // toolGatewayBaseUrl 也是必填配置；未在用例中指定时给一个不会被日志输出的占位地址
+    // toolGatewayBaseUrl 有默认值；未在用例中指定时给一个不会被日志输出的占位地址
     const childEnv = {
       ...env,
       HOST: '127.0.0.1',

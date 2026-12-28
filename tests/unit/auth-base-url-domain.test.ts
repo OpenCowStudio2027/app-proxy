@@ -41,16 +41,19 @@ describe('NUXT_AUTH_BASE_URL 鉴权上游域名修正', () => {
     expect(config).not.toContain(LEGACY_AUTH_DOMAIN)
   })
 
-  it('config / config-startup / forward-url 测试的固定值与断言已同步为正确域名', async () => {
+  it('config / forward-url 测试与配置模块的固定值与断言使用正确域名', async () => {
     for (const rel of [
       'tests/unit/config.test.ts',
-      'tests/e2e/config-startup.test.ts',
       'tests/unit/forward-url.test.ts',
+      'server/lib/config.ts',
     ]) {
       const content = await read(rel)
       expect(content, `${rel} 应包含正确域名`).toContain(CORRECT_AUTH_DOMAIN)
       expect(content, `${rel} 不应残留旧域名`).not.toContain(LEGACY_AUTH_DOMAIN)
     }
+    // 启动校验 e2e 通过 DEFAULT_AUTH_BASE_URL 常量断言默认上游，不重复硬编码域名
+    const startup = await read('tests/e2e/config-startup.test.ts')
+    expect(startup).toContain('DEFAULT_AUTH_BASE_URL')
   })
 
   it('全仓（排除 pnpm-lock.yaml、本地 .env 与忽略目录）已无旧域名残留', async () => {
@@ -65,8 +68,10 @@ describe('NUXT_AUTH_BASE_URL 鉴权上游域名修正', () => {
     expect(offenders).toEqual([])
   })
 
-  it('nuxt.config.ts 的 runtimeConfig.authBaseUrl 默认值仍为空字符串（未改默认值）', async () => {
+  it('nuxt.config.ts 的 runtimeConfig.authBaseUrl 引用 DEFAULT_AUTH_BASE_URL，默认值为正确域名', async () => {
     const nuxtConfig = await read('nuxt.config.ts')
-    expect(nuxtConfig).toMatch(/authBaseUrl:\s*''/)
+    expect(nuxtConfig).toMatch(/authBaseUrl:\s*DEFAULT_AUTH_BASE_URL/)
+    const configModule = await read('server/lib/config.ts')
+    expect(configModule).toContain(`DEFAULT_AUTH_BASE_URL = '${CORRECT_AUTH_BASE_URL}'`)
   })
 })

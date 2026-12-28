@@ -76,14 +76,14 @@ describe('可观测性日志格式（server/lib/log.ts）', () => {
     expect(message).toBe('route /thirdPartyApplication -> NUXT_AUTH_BASE_URL (https://example.com)')
   })
 
-  it('logProxyRoutes 以 info 级别每个路由输出一条；未配置上游（null）时跳过', () => {
+  it('logProxyRoutes 以 info 级别每个路由输出一条', () => {
     const infos: string[] = []
     const errors: string[] = []
     logProxyRoutes(
       {
         authBaseUrl: new URL('https://agent-studio-api.linkfox.vip'),
         toolGatewayBaseUrl: new URL('https://tool-gateway.linkfox.com'),
-        mcpGatewayBaseUrl: null,
+        mcpGatewayBaseUrl: new URL('https://mcp-tool-gateway.linkfox.com'),
       },
       { info: (message) => infos.push(message), error: (message) => errors.push(message) },
     )
@@ -100,7 +100,7 @@ describe('可观测性日志格式（server/lib/log.ts）', () => {
     logProxyRoutes({
       authBaseUrl: new URL('https://agent-studio-api.linkfox.vip'),
       toolGatewayBaseUrl: new URL('https://tool-gateway.linkfox.com'),
-      mcpGatewayBaseUrl: null,
+      mcpGatewayBaseUrl: new URL('https://mcp-tool-gateway.linkfox.com'),
     })
     expect(infoSpy).toHaveBeenCalledTimes(2)
     expect(infoSpy).toHaveBeenNthCalledWith(1, 'route /thirdPartyApplication -> NUXT_AUTH_BASE_URL (https://agent-studio-api.linkfox.vip)')
