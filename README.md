@@ -16,6 +16,7 @@ app/                  Nuxt 4 应用源码（app/app.vue 等）
 server/               Nitro 服务端代码目录（API 路由、代理转发逻辑，随功能迭代补充）
 server/lib/config.ts  服务端配置读取与校验模块（runtimeConfig → 类型转换 + 校验）
 server/lib/forward.ts 反向代理转发核心（流式转发、hop-by-hop 剥离、502/504，供各转发路由复用）
+server/lib/api-key-auth.ts  `/tool-gateway/**` 与 `/table-api/**` 的 Authorization 校验与 apiKey 换取（issue #32）
 server/routes/thirdPartyApplication/  `/thirdPartyApplication/**` → `NUXT_AUTH_BASE_URL` 转发路由
 server/routes/tool-gateway/  `/tool-gateway/**` → `NUXT_TOOL_GATEWAY_BASE_URL` 转发路由（移除 `/tool-gateway` 前缀）
 server/routes/table-api/  `/table-api/**` → `NUXT_TABLE_API_BASE_URL` 转发路由（移除 `/table-api` 前缀）
@@ -79,8 +80,8 @@ PORT=3000 pnpm start
 | 路径 | 上游 | 说明 |
 | --- | --- | --- |
 | `/thirdPartyApplication/**`（含 `/thirdPartyApplication`，全部 HTTP 方法） | `NUXT_AUTH_BASE_URL`（`runtimeConfig.authBaseUrl`） | 原路径前缀与 query 透传（不剥前缀、不改写）；例：`POST /thirdPartyApplication/get?x=1` → `{NUXT_AUTH_BASE_URL}/thirdPartyApplication/get?x=1` |
-| `/tool-gateway/**`（含 `/tool-gateway`，全部 HTTP 方法） | `NUXT_TOOL_GATEWAY_BASE_URL`（`runtimeConfig.toolGatewayBaseUrl`） | 转发前移除 `/tool-gateway` 前缀（只剥一次），query 原样保留；例：`/tool-gateway/test?a=1` → `{NUXT_TOOL_GATEWAY_BASE_URL}/test?a=1`，`/tool-gateway` 与 `/tool-gateway/` → `{NUXT_TOOL_GATEWAY_BASE_URL}/` |
-| `/table-api/**`（含 `/table-api`，全部 HTTP 方法） | `NUXT_TABLE_API_BASE_URL`（`runtimeConfig.tableApiBaseUrl`） | 转发前移除 `/table-api` 前缀（只剥一次），query 原样保留；例：`/table-api/api/admin/setting/public` → `{NUXT_TABLE_API_BASE_URL}/api/admin/setting/public`，`/table-api/test?a=1` → `{NUXT_TABLE_API_BASE_URL}/test?a=1`，`/table-api` 与 `/table-api/` → `{NUXT_TABLE_API_BASE_URL}/` |
+| `/tool-gateway/**`（含 `/tool-gateway`，全部 HTTP 方法） | `NUXT_TOOL_GATEWAY_BASE_URL`（`runtimeConfig.toolGatewayBaseUrl`） | 转发前移除 `/tool-gateway` 前缀（只剥一次），query 原样保留；例：`/tool-gateway/test?a=1` → `{NUXT_TOOL_GATEWAY_BASE_URL}/test?a=1`，`/tool-gateway` 与 `/tool-gateway/` → `{NUXT_TOOL_GATEWAY_BASE_URL}/`；需 Authorization 并先换取 apiKey（见下方「apiKey 鉴权」） |
+| `/table-api/**`（含 `/table-api`，全部 HTTP 方法） | `NUXT_TABLE_API_BASE_URL`（`runtimeConfig.tableApiBaseUrl`） | 转发前移除 `/table-api` 前缀（只剥一次），query 原样保留；例：`/table-api/api/admin/setting/public` → `{NUXT_TABLE_API_BASE_URL}/api/admin/setting/public`，`/table-api/test?a=1` → `{NUXT_TABLE_API_BASE_URL}/test?a=1`，`/table-api` 与 `/table-api/` → `{NUXT_TABLE_API_BASE_URL}/`；需 Authorization 并先换取 apiKey（见下方「apiKey 鉴权」） |
 
 转发约束见 [ADR-0001](./docs/adr/0001-nuxt-nitro-proxy.md)，实现在 `server/lib/forward.ts`：
 
@@ -89,6 +90,20 @@ PORT=3000 pnpm start
 - 上游状态码、响应头（含多值 `set-cookie`）与响应体原样回传（包括 4xx/5xx）；
 - 上游连接失败返回 `502`（`UPSTREAM_UNAVAILABLE`），等待上游响应头超过 `NUXT_UPSTREAM_TIMEOUT_MS` 返回 `504`（`UPSTREAM_TIMEOUT`）；错误体为统一 JSON `{ "error": { "code", "message" } }`，不包含上游地址；超时只约束等待响应头的阶段，不会切断长 SSE 响应；
 - 客户端断开时中止上游请求。
+
+### apiKey 鉴权（`/table-api/**` 与 `/tool-gateway/**`，issue #32）
+
+路由表（`server/lib/proxy-routes.ts`）中 `/table-api`、`/table-api/**`、`/tool-gateway`、`/tool-gateway/**` 标记 `requiresApiKey: true`，转发前由 `server/lib/api-key-auth.ts` 统一处理（`/thirdPartyApplication/**` 不做此处理）：
+
+- `OPTIONS` 预检请求全部放行透传：不校验 `Authorization`、不调用鉴权接口、不换取 apiKey；
+- 非 `OPTIONS` 请求：若 `Authorization` 缺失、为空字符串或纯空白，直接返回 HTTP `200`、`Content-Type: application/json; charset=utf-8`，响应体固定为 `{"error":{"code":401,"message":"Unauthorized"}}`；此时不调用鉴权接口、不请求业务上游；
+- `Authorization` 有值：向 `{NUXT_AUTH_BASE_URL}/thirdPartyApplication/apiKey/get` 发起 `POST`（空请求体，携带原始 `Authorization` 与 `Accept: application/json`）。响应处理（命中即终止，不再请求业务上游）：
+  - HTTP 200 且 `Content-Type` 为 JSON（`application/json` 或 `+json`）并解析成功 → 取 JSON 中的 `apiKey`；
+  - 否则（非 200、非 JSON、或 JSON 解析失败）→ 返回 HTTP `200` + `{"error":{"code":401,"message":"Linkfox Unauthorized"}}`；
+  - HTTP 200 且 JSON，但缺 `apiKey` 或 `apiKey` 无值（`null` / 空串 / 纯空白 / 非字符串）→ 原样返回鉴权接口的原始 JSON 响应；
+  - 取到 `apiKey`（非空字符串）→ 用 `apiKey` **原值**覆盖转发给业务上游的 `Authorization`（不加 `Bearer `，客户端原 `Authorization` 不会到达业务上游）；
+  - 调用鉴权接口网络错误 → 502 `UPSTREAM_UNAVAILABLE`，等待响应头超时 → 504 `UPSTREAM_TIMEOUT`，均沿用统一 JSON 错误体，日志不输出 `Authorization` / `apiKey`；
+- 本阶段不做 apiKey 缓存：每次有效请求都实时换取。
 
 本条不做可信上下文校验（Host / `allowedHostPatterns` / Kong 注入头），属于后续 issue；`/data/**`、`/mcp` 等路由也由后续 issue 添加。
 
@@ -121,7 +136,7 @@ PORT=3000 pnpm start
 
 ### 上游失败 error 日志（error，stderr）
 
-代理请求因上游连接失败返回 502 `UPSTREAM_UNAVAILABLE`，或等待上游响应头超时返回 504 `UPSTREAM_TIMEOUT` 时，以 `error` 级别输出一条日志（每次失败只输出一条）：
+代理请求（含 `apiKey` 鉴权接口调用）因上游连接失败返回 502 `UPSTREAM_UNAVAILABLE`，或等待上游响应头超时返回 504 `UPSTREAM_TIMEOUT` 时，以 `error` 级别输出一条日志（每次失败只输出一条；不输出 `Authorization` / `apiKey`）：
 
 ```
 [app-proxy]  ERROR  upstream error: method=GET url=/thirdPartyApplication/get?x=1&clientId=lf_test code=UPSTREAM_UNAVAILABLE upstream=https://agent-studio-api.linkfox.vip/thirdPartyApplication/get?x=1&clientId=lf_test
