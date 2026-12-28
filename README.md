@@ -12,7 +12,7 @@
 ## 目录结构
 
 ```
-app/                  Nuxt 4 应用源码（app/app.vue 等）
+app/                  Nuxt 4 应用源码（app/app.vue：首页展示当前生效配置）
 server/               Nitro 服务端代码目录（API 路由、代理转发逻辑，随功能迭代补充）
 server/lib/config.ts  服务端配置读取与校验模块（runtimeConfig → 类型转换 + 校验）
 server/lib/forward.ts 反向代理转发核心（流式转发、hop-by-hop 剥离、502/504，供各转发路由复用）
@@ -20,6 +20,7 @@ server/lib/api-key-auth.ts  `/tool-gateway/**` 与 `/table-api/**` 的 Authoriza
 server/routes/thirdPartyApplication/  `/thirdPartyApplication/**` → `NUXT_AUTH_BASE_URL` 转发路由
 server/routes/tool-gateway/  `/tool-gateway/**` → `NUXT_TOOL_GATEWAY_BASE_URL` 转发路由（移除 `/tool-gateway` 前缀）
 server/routes/table-api/  `/table-api/**` → `NUXT_TABLE_API_BASE_URL` 转发路由（移除 `/table-api` 前缀）
+server/routes/__config.ts  `GET /__config` 只读配置接口（返回当前生效配置，不列入代理路由）
 server/plugins/config.ts  服务启动时校验服务端配置的 Nitro 插件（失败则启动失败）
 tests/                自动化测试（Vitest + @nuxt/test-utils；unit/ 单元测试，e2e/ Nuxt 运行时测试）
 public/               静态资源（favicon、robots.txt 等）
@@ -106,6 +107,18 @@ PORT=3000 pnpm start
 - 本阶段不做 apiKey 缓存：每次有效请求都实时换取。
 
 本条不做可信上下文校验（Host / `allowedHostPatterns` / Kong 注入头），属于后续 issue；`/data/**`、`/mcp` 等路由也由后续 issue 添加。
+
+
+### 首页与 `GET /__config`（issue #34）
+
+- 首页 `app/app.vue` 移除了 Nuxt 默认欢迎页，改为通过 `useFetch('/__config')` 读取服务端当前生效配置并展示表格：配置项键名、对应环境变量名（来自 `CONFIG_ENV_NAMES`）与当前生效值；键列表由接口返回对象动态遍历，后续新增配置自动出现。
+- `GET /__config`（`server/routes/__config.ts`）：只读、无鉴权、**不含任何密钥/凭证**，也不列入 `PROXY_ROUTES`（启动路由日志不新增条目）。内部复用 `loadServerConfig(useRuntimeConfig(event))`，返回经校验/默认值回退后的全部 `ServerConfig` 键（显式白名单，URL 为字符串、数字为数字、`allowedHostPatterns` 为正则 `source` 字符串数组）。
+- 仅支持 `GET`；其它方法返回 `405` 与统一 JSON 错误体 `{ "error": { "code": 405, "message": "Method Not Allowed" } }`。接口日志不打印配置原始值。
+- 例如默认配置下 `curl -s http://localhost:3000/__config` 返回：
+
+```json
+{"authBaseUrl":"https://agent-studio-api.linkfox.vip","toolGatewayBaseUrl":"https://tool-gateway.linkfox.com","mcpGatewayBaseUrl":"https://mcp-tool-gateway.linkfox.com","tableApiBaseUrl":"https://table-api.linkfox.com","upstreamTimeoutMs":30000,"apiKeyCacheTtlMs":60000,"apiKeyCacheMaxEntries":1000,"allowedHostPatterns":["^[a-z0-9-]+-api\\.app\\.linkfox\\.com$","^[a-z0-9-]+-dev-api\\.app\\.linkfox\\.com$"]}
+```
 
 ## 日志
 

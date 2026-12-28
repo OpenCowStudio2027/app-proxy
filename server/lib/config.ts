@@ -215,3 +215,50 @@ export function isAllowedHost(patterns: readonly RegExp[], host: string | null |
   if (normalized === '') return false
   return patterns.some((pattern) => pattern.test(normalized))
 }
+
+/**
+ * GET /__config 返回的只读配置视图（issue #34）：字段显式白名单，
+ * 不直接 dump 原始 runtimeConfig，也不包含任何密钥/凭证。
+ */
+export interface PublicServerConfig {
+  authBaseUrl: string
+  toolGatewayBaseUrl: string
+  mcpGatewayBaseUrl: string
+  tableApiBaseUrl: string
+  upstreamTimeoutMs: number
+  apiKeyCacheTtlMs: number
+  apiKeyCacheMaxEntries: number
+  allowedHostPatterns: string[]
+}
+
+/** GET /__config 返回的字段顺序（与 ServerConfig 的键一一对应）。 */
+export const PUBLIC_CONFIG_KEYS: readonly ConfigKey[] = [
+  'authBaseUrl',
+  'toolGatewayBaseUrl',
+  'mcpGatewayBaseUrl',
+  'tableApiBaseUrl',
+  'upstreamTimeoutMs',
+  'apiKeyCacheTtlMs',
+  'apiKeyCacheMaxEntries',
+  'allowedHostPatterns',
+]
+
+/** URL 序列化：默认地址不含路径/query/hash 时不追加 URL.toString() 自动补的尾斜杠。 */
+function serializeConfigUrl(url: URL): string {
+  if (url.pathname === '/' && url.search === '' && url.hash === '') return url.origin
+  return url.toString()
+}
+
+/** 把校验后的 ServerConfig 转为只读展示用的纯 JSON 视图（RegExp 取 source）。 */
+export function serializeServerConfig(config: ServerConfig): PublicServerConfig {
+  return {
+    authBaseUrl: serializeConfigUrl(config.authBaseUrl),
+    toolGatewayBaseUrl: serializeConfigUrl(config.toolGatewayBaseUrl),
+    mcpGatewayBaseUrl: serializeConfigUrl(config.mcpGatewayBaseUrl),
+    tableApiBaseUrl: serializeConfigUrl(config.tableApiBaseUrl),
+    upstreamTimeoutMs: config.upstreamTimeoutMs,
+    apiKeyCacheTtlMs: config.apiKeyCacheTtlMs,
+    apiKeyCacheMaxEntries: config.apiKeyCacheMaxEntries,
+    allowedHostPatterns: config.allowedHostPatterns.map((pattern) => pattern.source),
+  }
+}
